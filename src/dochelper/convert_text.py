@@ -7,6 +7,7 @@ from xml.sax.saxutils import escape
 from zipfile import ZipFile, ZIP_DEFLATED
 
 from .compare import show
+from .progress import report
 from .files import column_name, ReportError
 from .grid_diff import position, read_lines, workbook
 from .pdf_copy import OFFICE, PACKAGE
@@ -40,7 +41,10 @@ def package(target, parts, links):
 
 def text_to_word(text, target):
     paragraphs = []
-    for line in text.split("\n"):
+    lines = text.split("\n")
+    for i, line in enumerate(lines):
+        if i % 128 == 0:
+            report("Создание документа Word", i, len(lines), "Строк готово")
         spans = '</w:t><w:tab/><w:t xml:space="preserve">'.join(map(escape, line.split("\t")))
         paragraphs.append(f'<w:p><w:r><w:t xml:space="preserve">{spans}</w:t></w:r></w:p>')
     doc = f'<w:document xmlns:w="{W[1:-1]}"><w:body>{"".join(paragraphs)}</w:body></w:document>'
@@ -56,7 +60,10 @@ def csv_to_excel(path, target):
         dialect = csv.excel
     rows = []
     total = 0
-    for i, row in enumerate(csv.reader(StringIO(text), dialect, strict=True), 1):
+    source = StringIO(text)
+    for i, row in enumerate(csv.reader(source, dialect, strict=True), 1):
+        if i % 128 == 0:
+            report("Чтение CSV", source.tell(), len(text), "Символов")
         total += len(row)
         if len(row) > 16384 or total > 500000:
             raise ReportError("Слишком большая таблица CSV.")
@@ -120,7 +127,9 @@ def export_sheet(path, target, selected):
     csv_mode = target.suffix == ".csv"
     with target.open("w", encoding="utf-8-sig", newline="") as stream:
         writer = csv.writer(stream, delimiter=";" if csv_mode else "\t")
-        for row in rows:
+        for index, row in enumerate(rows):
+            if index % 128 == 0:
+                report("Экспорт таблицы", index, len(rows), "Строк готово")
             # Excel при открытии CSV не должен выполнять текстовые значения как формулы.
             if csv_mode:
                 row = ["'"+v if v.lstrip().startswith(("=", "+", "-", "@"))

@@ -3,6 +3,8 @@ from PySide6.QtCore import QElapsedTimer, QEvent, QRectF, Qt, QTimer
 from PySide6.QtGui import QColor, QLinearGradient, QPainter
 from PySide6.QtWidgets import QWidget
 
+from time import monotonic
+from .progress import Progress
 from .document_menu import EXCEL, GRID_PAIRS
 
 
@@ -53,11 +55,56 @@ class Skeleton(QWidget):
             block(p, 0, 0, self.width(), self.height(), 8)
 
 
+class Meter(Skeleton):
+    """Процент только для известного объёма. Иначе показываем время ожидания."""
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setFixedHeight(58)
+        self.state = Progress("Подготовка…")
+
+    def begin(self, title):
+        self.state = Progress(title)
+        self.setAccessibleName(title)
+        self.show()
+        return self.state
+
+    def draw(self, p):
+        title, done, total, unit = self.state.value
+        elapsed = int(monotonic() - self.state.started)
+        detail = f"Время работы — {elapsed//60:02}:{elapsed%60:02}"
+        if total:
+            if unit == "МБ":
+                detail = f"{done/1024**2:.1f} из {total/1024**2:.1f} МБ".replace(".", ",")
+            else:
+                detail = f"{unit}   {done} из {total}"
+        width = self.width()
+        accent = QColor("#98adff" if self.dark else "#405bd0")
+        p.save()
+        p.setPen(QColor("#c6d1e4" if self.dark else "#52637d"))
+        p.drawText(0, 38, width, 19, Qt.AlignVCenter, detail)
+        font = p.font()
+        font.setWeight(font.Weight.DemiBold)
+        p.setFont(font)
+        p.setPen(QColor("#edf2fb" if self.dark else "#19243b"))
+        p.drawText(0, 0, width-54, 21, Qt.AlignVCenter, p.fontMetrics().elidedText(title, Qt.ElideRight, width-54))
+        if total:
+            p.setPen(accent)
+            p.drawText(0, 0, width, 21, Qt.AlignRight | Qt.AlignVCenter, f"{100*done//total} %")
+        p.restore()
+        if total:
+            p.setBrush(QColor("#334158" if self.dark else "#e4e9f8"))
+        block(p, 0, 27, width, 6, 3)
+        if total and done:
+            p.setBrush(accent)
+            block(p, 0, 27, width*done/total, 6, 3)
+
+
 class ComparisonSkeleton(Skeleton):
     """Блоки привязаны к реальным панелям, включая изменение размера окна."""
 
     def __init__(self, page):
         super().__init__(page.canvas)
+        self.meter = Meter(self)
         self.page = page
         page.canvas.installEventFilter(self)
 
@@ -67,6 +114,7 @@ class ComparisonSkeleton(Skeleton):
         return super().eventFilter(obj, event)
 
     def begin(self, message):
+        self.meter.begin(message)
         self.setAccessibleName(message)
         self.resize(self.parentWidget().size())
         self.raise_()
@@ -81,7 +129,7 @@ class ComparisonSkeleton(Skeleton):
                 p.fillRect(rect, background)
                 block(p, rect.x(), rect.y(), rect.width(), rect.height(), 8)
 
-        # Оставляем на виду имена документов и пояснение к текущей операции.
+        # Имена документов остаются видимыми. Индикатор занимает место фильтров.
         p.fillRect(page.tools.geometry(), background)
         for widget in (page.prev, page.counter, page.next, page.kind, page.sync, page.scale):
             rect = widget.geometry()
@@ -95,15 +143,7 @@ class ComparisonSkeleton(Skeleton):
         p.setBrush(QColor("#1c2535" if self.dark else "white"))
         block(p, bar.x()+2, bar.y()+2, bar.width()-4, bar.height()-4, 10)
         p.restore()
-        for item in (*bar.filters.values(), bar.highlight, bar.tips):
-            if item.isVisible():
-                block(p, bar.x()+item.x(), bar.y()+item.y(), item.width(), item.height(), 7)
-        x = bar.x()+12
-        y = bar.y()+bar.highlight.geometry().center().y()
-        for width in (50, 55, 134):
-            block(p, x, y-5, 10, 10)
-            block(p, x+16, y-5, width, 10)
-            x += width+35
+        self.meter.setGeometry(bar.x()+14, bar.geometry().center().y()-29, bar.width()-28, 58)
 
         for side, (detail, view) in enumerate(zip(page.details, page.views)):
             block(p, detail.x()+10, detail.geometry().center().y()-5, detail.width()*.56, 10)

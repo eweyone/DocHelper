@@ -13,6 +13,7 @@ from . import __version__, __windows_version__, ASSETS
 from .files import ReportError
 from .history import HistoryDialog, releases
 from .update_view import Updates
+from .updates import UpdateError
 from .inspection import journal
 from .widgets import box, row, button, label
 
@@ -26,7 +27,7 @@ class Job(QThread):
     def run(self):
         try:
             self.value = self.work()
-        except ReportError as exc:
+        except (ReportError, UpdateError) as exc:
             self.error = str(exc)
         except OSError as exc:
             self.error = f"Проверьте доступ к файлу или папке. {exc}"
@@ -121,10 +122,10 @@ class BaseWindow(QMainWindow):
         self.pages.setCurrentIndex(index)
         self.pages.currentWidget().verticalScrollBar().setValue(0)
 
-    def run(self, work, done, finish):
+    def run(self, work, done, finish, progress=None):
         if self.job:
             return
-        self.job = Job(work)
+        self.job = Job((lambda: progress.track(work)) if progress else work)
         self.on_done = done
         self.on_finish = finish
         self.pages.setEnabled(False)
@@ -210,5 +211,7 @@ class BaseWindow(QMainWindow):
             event.ignore()
             return
         self.updates.on_close()
+        self.document_comparison.clear_export()
+        self.conversion.invalidate()
         self.work.cleanup()
         super().closeEvent(event)

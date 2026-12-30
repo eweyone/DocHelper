@@ -1,5 +1,5 @@
 QWidget {color:#edf2fb}
-QMainWindow, QStackedWidget, QScrollArea, QWidget#canvas, QDialog, QDialog#history, QDialog#failure, QMessageBox {background:#101622}
+QMainWindow, QStackedWidget, QScrollArea, QWidget#canvas, QDialog, QDialog#history, QDialog#setup, QDialog#preview, QDialog#failure, QMessageBox {background:#101622}
 QFrame#rail {background:#161e2d;border-color:#334055}
 QFrame#panel, QFrame#card, QFrame#changeBar, QFrame#changeCard, QPushButton#toolCard, QPushButton#choice, QPushButton, QComboBox, QSpinBox, QComboBox QAbstractItemView, QMenu, QTextEdit, QTableWidget, QTableView, QListWidget, QPlainTextEdit, QLineEdit, QToolTip {background:#1c2535;color:#edf2fb;border-color:#334055;selection-background-color:#354979;selection-color:white}
 QPushButton#theme, QPushButton#link, QPushButton#more, QPushButton#railAction, QPushButton#nav, QPushButton#version, QPushButton#tab, QPushButton#clearComparison, QPushButton#removeFile {background:transparent;color:#c6d1e4}
@@ -40,3 +40,4 @@ QHeaderView, QTableCornerButton::section {background:#263349;border:0}
 QPushButton#changeFilter:disabled {border-color:#334055}
 QPushButton#compareToggle:hover, QPushButton#browseFile:hover {border-color:#8399ee}
 QLabel#betaBadge {color:#ffb765;border-color:#ef9c44}
+QTableWidget#previewTable {alternate-background-color:#222f43;}
