@@ -18,7 +18,8 @@ def pair_title(pair):
 
 def file_icon(ext, size, enabled=True):
     """Формат читается по надписи даже без цвета."""
-    color = {".docx":"#285bc6", ".pdf":"#ca3544", ".xlsx":"#158057", ".txt":"#62728a"}[ext]
+    color = {".docx":"#285bc6", ".pdf":"#ca3544", ".xlsx":"#158057", ".txt":"#62728a",
+             ".png":"#7653b6", ".jpg":"#bb5330", ".jpeg":"#bb5330", ".csv":"#12805d"}[ext]
     color = QColor(color if enabled else "#8995ab")
     image = QPixmap(size*2, size*2)
     image.setDevicePixelRatio(2)
@@ -44,7 +45,7 @@ def file_icon(ext, size, enabled=True):
         painter.fillPath(fold, color.lighter(135))
         painter.setBrush(color)
         painter.drawRoundedRect(QRectF(5, 23, 54, 31), 5, 5)
-        text = {".docx":"W", ".xlsx":"X"}.get(ext, FORMATS[ext])
+        text = {".docx":"W", ".xlsx":"X", ".jpeg":"JPG"}.get(ext, ext[1:].upper())
         font = QFont("Segoe UI")
         font.setBold(True)
         font.setPixelSize(22 if len(text)==1 else 17)

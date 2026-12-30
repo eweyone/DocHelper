@@ -12,10 +12,10 @@ os.environ["QT_QPA_PLATFORM"] = "offscreen"
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from PySide6.QtWidgets import QApplication, QCheckBox
 from PySide6.QtGui import QFontDatabase
-from PySide6.QtCore import QFile, QLockFile, QPoint, QTimer, Qt
+from PySide6.QtCore import QFile, QLockFile, QPoint, Qt
 from PySide6.QtTest import QTest
 from dochelper import PROFILE, NAME, __version__, installer, updates as u
-from dochelper.update_view import UpdateDialog
+from dochelper.update_view import UpdatePage
 from dochelper.window import Window
 from dochelper.widgets import theme
 import publisher
@@ -59,7 +59,7 @@ class UpdateTests(unittest.TestCase):
             control.check()
             worker.assert_not_called()
         self.assertFalse(control.hourly.isActive())
-        panel = UpdateDialog(control)
+        panel = UpdatePage(control)
         self.assertTrue(panel.check.isHidden())
         self.assertTrue(panel.action.isHidden())
         panel.close()
@@ -79,7 +79,7 @@ class UpdateTests(unittest.TestCase):
         self.assertEqual((self.home / "backup" / installer.NAME).read_bytes(), b"old")
         self.assertEqual((self.home / "preferences.ini").read_bytes(), b"settings")
 
-    def test_hourly_notification_and_modal(self):
+    def test_hourly_notification_and_page(self):
         app = QApplication.instance() or QApplication([])
         app.setStyleSheet(theme())
         with patch.object(installer, "managed", return_value=True):
@@ -88,7 +88,7 @@ class UpdateTests(unittest.TestCase):
         window.show()
         c = window.updates
         self.assertIsInstance(c.source, u.github.GitHub)
-        panel = UpdateDialog(c)
+        panel = UpdatePage(c)
         options = panel.findChildren(QCheckBox)
         self.assertEqual([o.isChecked() for o in options], [True, True, False])
         self.assertEqual(options[0].text(), "Проверять наличие обновлений при запуске и каждый час")
@@ -112,10 +112,15 @@ class UpdateTests(unittest.TestCase):
         self.assertFalse(c.ready)
         self.assertEqual(c.nav.objectName(), "updateAvailable")
         self.assertTrue(c.notice.isVisible())
-        self.assertEqual(c.nav.text(), "Доступно обновление")
-        self.assertIn(c.nav.text(), c.notice.title.text())
+        self.assertEqual(c.nav.text(), "")
+        self.assertEqual(c.nav.toolTip(), "Доступно обновление")
+        self.assertTrue(c.nav.isVisible())
+        self.assertIn(c.nav.toolTip(), c.notice.title.text())
         self.assertIn(self.release.version, c.notice.detail.text())
-        area = window.screen().availableGeometry()
+        window.resize(990, 650)
+        app.processEvents()
+        self.assertFalse(c.notice.isWindow())
+        area = window.rect()
         self.assertEqual(c.notice.geometry().topRight(), area.topRight() + QPoint(-20, 20))
         self.assertGreater(c.notice.height(), c.notice.title.height() + c.notice.detail.height())
         QTest.mouseClick(c.notice.dismiss, Qt.LeftButton)
@@ -131,17 +136,11 @@ class UpdateTests(unittest.TestCase):
         finish()
         self.assertTrue(c.notice.isVisible())
         self.assertTrue(c.ready)
-        observed = []
-        def inspect():
-            modal = app.activeModalWidget()
-            if isinstance(modal, UpdateDialog):
-                observed.append(modal.title.text())
-                modal.defer()
-        QTimer.singleShot(50, inspect)
         QTest.mouseClick(c.notice.open, Qt.LeftButton)
-        self.assertEqual(len(observed), 1)
-        self.assertIn(newer.version, observed[0])
+        self.assertTrue(window.update_page.isVisible())
+        self.assertIn(newer.version, window.update_page.title.text())
         self.assertFalse(c.notice.isVisible())
+        window.update_page.close_btn.click()
         self.assertTrue(c.later)
         c.hourly.timeout.emit()
         finish()
@@ -159,7 +158,7 @@ class UpdateTests(unittest.TestCase):
         c.check()
         finish()
         self.assertIsNone(c.available)
-        self.assertEqual(c.nav.objectName(), "link")
+        self.assertTrue(c.nav.isHidden())
         self.assertFalse(c.ready)
 
     def test_invalid_key_partial_copy_and_large_metadata(self):
@@ -276,7 +275,7 @@ class UpdateTests(unittest.TestCase):
         c.source = self.source
         key = self.root / "mock.pub"
         key.write_bytes(self.pub)
-        panel = UpdateDialog(c)
+        panel = UpdatePage(c)
         panel.show()
         with patch.object(u, "PUBLIC_KEY", key), patch.object(u, "source_path", return_value=self.source):
             c.start()

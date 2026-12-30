@@ -64,7 +64,8 @@ class GridDelegate(QStyledItemDelegate):
         rect = option.rect
         painter.save()
         painter.setClipRect(rect)
-        painter.fillRect(rect, QColor("white"))
+        dark = sheet.line_numbers is not None and option.widget.window().property("dark")
+        painter.fillRect(rect, QColor("#1c2535" if dark else "white"))
         factor = grid.tables[side].factor
         align = Qt.AlignLeft | Qt.AlignVCenter
         if sheet.line_numbers is None:
@@ -89,7 +90,7 @@ class GridDelegate(QStyledItemDelegate):
             font = QFont("Consolas")
             font.setPixelSize(round(14*factor))
             painter.setFont(font)
-            painter.setPen(QColor("#19243b"))
+            painter.setPen(QColor("#edf2fb" if dark else "#19243b"))
         if cell:
             painter.drawText(rect.adjusted(4,0,-4,0),int(align),cell.text.expandtabs(4))
         if sheet.line_numbers is None:
@@ -105,6 +106,8 @@ class GridDelegate(QStyledItemDelegate):
         if grid.page.bar.highlight.isChecked() and (grid.tab,anchor) in grid.lookup:
             info = sheet.changes[anchor]
             color = QColor(info.color(side,not cell))
+            if dark:
+                color = color.lighter(155)
             active = model.active == pos
             painter.setPen(QPen(color.darker(110),2 if active else 1))
             color.setAlpha(70 if active else 36)

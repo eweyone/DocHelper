@@ -13,7 +13,7 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QFileDialog
 
 from dochelper.shell import Job
-from dochelper.update_view import UpdateDialog
+from dochelper.update_view import UpdatePage
 from dochelper.updates import Release
 from dochelper.window import Window
 
@@ -28,6 +28,7 @@ class LoadingTests(unittest.TestCase):
         self.errors = []
         self.window.error = self.errors.append
         self.window.show()
+        self.window.compare_link.click()
         self.page = self.window.document_comparison
 
     def capture(self, widget, name, *, ready=False):
@@ -116,11 +117,32 @@ class LoadingTests(unittest.TestCase):
         self.assertTrue(p.start.isEnabled())
         self.assertTrue(all(d.prompt.isVisible() for d in p.drops))
 
+    def test_convert_loading_and_error(self):
+        self.window.convert_link.click()
+        page = self.window.conversion
+        src = self.root/"Письмо.txt"
+        src.write_text("Тест 123", encoding="utf-8")
+        page.pick([src])
+        page.choices["pdf"][0].click()
+        with patch.object(QFileDialog, "getSaveFileName", return_value=("", "")) as chooser:
+            self.during_job(page.action, "conversion", page.loading)
+            self.assertTrue(page.result)
+            self.capture(self.window, "conversion", ready=True)
+            page.clear()
+            src.write_bytes(b"bad\x00file")
+            page.pick([src])
+            self.during_job(page.action, "conversion-error", page.loading)
+            self.assertTrue(self.errors)
+            self.assertTrue(page.action.isEnabled())
+            self.assertIsNone(page.result)
+            self.capture(self.window, "conversion-error", ready=True)
+            chooser.assert_called_once()
+
     def test_update_placeholders(self):
         c = self.window.updates
         c.installed = True
         c.source = self.root
-        panel = UpdateDialog(c)
+        panel = UpdatePage(c)
         self.addCleanup(panel.close)
         panel.show()
         c.busy = True

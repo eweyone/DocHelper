@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 188" stroke-linecap="round" stroke-linejoin="round">
+<g transform="translate(160 94) scale(1) rotate(0)">
+<circle cx="0" cy="0" r="89" fill="#daefe8"/>
+<circle cx="-144" cy="-46" r="3" fill="#9bd8c8"/>
+<circle cx="142" cy="26" r="4" fill="#9bd8c8"/>
+<circle cx="-107" cy="69" r="2" fill="#9bd8c8"/>
+<circle cx="123" cy="-66" r="2" fill="#9bd8c8"/>
+<path d="M-144 27h12m-6-6v12M133-31h14m-7-7v14" stroke="#65bda7" stroke-width="2" fill="none" />
+<g transform="translate(-56 -4) scale(1) rotate(-8)">
+<rect x="-42" y="-54" width="90" height="116" rx="9" fill="#c3e4da" stroke="none" stroke-width="1" />
+<rect x="-45" y="-59" width="90" height="116" rx="9" fill="#ffffff" stroke="#addacd" stroke-width="1.2" />
+<rect x="-31" y="-41" width="34" height="6" rx="3" fill="#285bc6" stroke="none" stroke-width="1" />
+<rect x="-31" y="-25" width="60" height="4" rx="2" fill="#dce7ec" stroke="none" stroke-width="1" />
+<rect x="-31" y="-12" width="49" height="4" rx="2" fill="#dce7ec" stroke="none" stroke-width="1" />
+<rect x="-31" y="1" width="61" height="4" rx="2" fill="#dce7ec" stroke="none" stroke-width="1" />
+<rect x="-31" y="14" width="55" height="4" rx="2" fill="#dce7ec" stroke="none" stroke-width="1" />
+<rect x="-31" y="27" width="33" height="4" rx="2" fill="#dce7ec" stroke="none" stroke-width="1" />
+<rect x="-29" y="-6" width="58" height="39" rx="7" fill="#285bc6" stroke="none" stroke-width="1" />
+<text x="0" y="23" font-family="Segoe UI" font-size="25" font-weight="bold" fill="#ffffff" text-anchor="middle">W</text>
+</g>
+<g transform="translate(56 4) scale(1) rotate(8)">
+<rect x="-42" y="-54" width="90" height="116" rx="9" fill="#c3e4da" stroke="none" stroke-width="1" />
+<rect x="-45" y="-59" width="90" height="116" rx="9" fill="#ffffff" stroke="#addacd" stroke-width="1.2" />
+<rect x="-31" y="-41" width="34" height="6" rx="3" fill="#ca3544" stroke="none" stroke-width="1" />
+<rect x="-31" y="-25" width="60" height="4" rx="2" fill="#dce7ec" stroke="none" stroke-width="1" />
+<rect x="-31" y="-12" width="49" height="4" rx="2" fill="#dce7ec" stroke="none" stroke-width="1" />
+<rect x="-31" y="1" width="61" height="4" rx="2" fill="#dce7ec" stroke="none" stroke-width="1" />
+<rect x="-31" y="14" width="55" height="4" rx="2" fill="#dce7ec" stroke="none" stroke-width="1" />
+<rect x="-31" y="27" width="33" height="4" rx="2" fill="#dce7ec" stroke="none" stroke-width="1" />
+<rect x="-29" y="-6" width="58" height="39" rx="7" fill="#ca3544" stroke="none" stroke-width="1" />
+<text x="0" y="21" font-family="Segoe UI" font-size="19" font-weight="bold" fill="#ffffff" text-anchor="middle">PDF</text>
+</g>
+<circle cx="0" cy="-2" r="26" fill="#ffffff"/>
+<circle cx="0" cy="-2" r="22" fill="#108469"/>
+<g transform="translate(-12.5 -14.5) scale(1.0416666666666667) rotate(0)">
+<path d="M3 12h18m-6-6 6 6-6 6" stroke="#ffffff" stroke-width="2.4" fill="none" />
+</g>
+</g>
+</svg>

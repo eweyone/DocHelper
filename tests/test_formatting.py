@@ -146,7 +146,7 @@ class Formatting(unittest.TestCase):
         self.assertIn("нижняя часть",changes[11].info.details)
         w = Window(self.root,restore=False)
         self.addCleanup(w.close)
-        w.documents.click()
+        w.compare_link.click()
         page = w.document_comparison
         page.pick(0,[self.a,self.q])
         page.ready((docs,changes))
@@ -218,7 +218,7 @@ class Formatting(unittest.TestCase):
         w.error = errors.append
         w.resize(900,590)
         w.show()
-        w.documents.click()
+        w.compare_link.click()
         for pair,files in zip(PAIRS,[(self.a,self.b),(self.p,self.q),(self.a,self.q),(x,y),(a,b)]):
             page = w.document_comparison
             page.pick(0,list(files))

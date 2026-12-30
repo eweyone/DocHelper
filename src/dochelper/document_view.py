@@ -24,7 +24,7 @@ class Preview(QGraphicsView):
         self.setScene(QGraphicsScene(self))
         self.setAlignment(Qt.AlignHCenter | Qt.AlignTop)
         self.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOn)
-        self.setStyleSheet("QGraphicsView { border:0; background:#e4e9f2 }")
+        self.setObjectName("preview")
         self.setMinimumSize(180, 160)
         self.owner = owner
         self.side = side
@@ -144,7 +144,7 @@ class Preview(QGraphicsView):
         self.rescale()
 
     def drawBackground(self, painter, region):
-        painter.fillRect(region, QColor("#e4e9f2"))
+        painter.fillRect(region, QColor("#263349" if self.window().property("dark") else "#e4e9f2"))
         painter.setRenderHint(QPainter.SmoothPixmapTransform)
         for n, page in enumerate(self.pages):
             if not page.intersects(region):
@@ -219,7 +219,7 @@ class DocumentComparison:
         for _ in range(2):
             item = label(details, "", "strong", weight=1)
             item.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
-            item.setStyleSheet("background:#edf1fa;color:#23345d;padding:5px 9px;border-radius:6px")
+            item.setObjectName("detail")
             item.setCursor(Qt.PointingHandCursor)
             item.mousePressEvent = self.inspect_caption
             self.details.append(item)

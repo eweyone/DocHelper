@@ -14,6 +14,18 @@ def theme():
 
 
 ICONS = {
+    "pc": "M3 4h18v13H3zm9 13v3m-5 0h10",
+    "update": "M20 6v5h-5M4 18v-5h5M4 9a8.3 8.3 0 0 1 15-2l1 3M4 14l1 3a8.3 8.3 0 0 0 15-2",
+    "alert": "M12 3a9 9 0 1 0 .01 0M12 7v6m0 3v.2",
+    "home": "M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1Z",
+    "compare": "M9 5H3v14h6m6-14h6v14h-6M12 2v20M6 9h2m8 0h2M6 13h2m8 0h2",
+    "convert": "M3 7h17l-4-4M21 17H4l4 4",
+    "gear": "M10 2h4l.6 2.5 2 .9 2.3-1.3 2.5 3.4-1.7 2 .4 2.1 2.1 1.4-1 4-2.7.1-1.6 1.6-.1 2.5-4 1.1-1.3-2.1-2.2-.5L7.4 21l-3.1-2.5 1-2.4-.9-2-2.4-.6V10l2.4-.6.9-2-1.1-2.2 3.2-2.4 2 1.6z M15.5 12a3.5 3.5 0 1 1-7 0 3.5 3.5 0 1 1 7 0",
+    "download": "M12 3v13m-5-5 5 5 5-5M4 20h16",
+    "right": "M9 6l6 6-6 6",
+    "down": "M6 9l6 6 6-6",
+    "arrow": "M3 12h18m-6-6 6 6-6 6",
+    "shield": "M12 2 3 6v5q0 7 9 11 9-4 9-11V6Z M8.5 12l2.4 2.4 4.7-5",
     "reports": "M5 3h14q2 0 2 2v14q0 2-2 2H5q-2 0-2-2V5q0-2 2-2 M8 16v-3m4 3V7m4 9v-6",
     "doc": "M6 2h8l6 6v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2zm8 0v6h6M8 12h8m-8 4h6",
     "sheet": "M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z M14 2v6h6 M8 12h8v6H8z M8 15h8 M12 12v6",
@@ -28,7 +40,15 @@ ICONS = {
 def icon(key, color="#405bd0", size=20):
     svg = (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" '
            f'stroke="{color}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">'
-           f'<path d="{ICONS[key]}"/></svg>')
+           f'<path d="{ICONS.get(key, "")}"/></svg>')
+    if key == "moon":
+        svg = (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">'
+               f'<path fill="{color}" d="M20.9 14.5A9.2 9.2 0 1 1 9.5 3.1a8.6 8.6 0 0 0 11.4 11.4Z"/></svg>')
+    elif key == "sun":
+        svg = (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">'
+               f'<circle cx="12" cy="12" r="5" fill="{color}"/>'
+               f'<path stroke="{color}" stroke-width="1.8" stroke-linecap="round" '
+               'd="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.4 1.4M17.6 17.6 19 19M5 19l1.4-1.4M17.6 6.4 19 5"/></svg>')
     image = QPixmap(size*2, size*2)
     image.fill(Qt.transparent)
     with QPainter(image) as painter:
@@ -72,6 +92,7 @@ def button(layout, text, action, kind="", image=None, weight=0):
     b.setObjectName(kind)
     b.setCursor(Qt.PointingHandCursor)
     if image:
+        b.setProperty("glyph", image)
         b.setIcon(icon(image))
         b.setIconSize(QSize(19,19))
     if kind in {"tab","nav","segment"}:
@@ -109,4 +130,3 @@ class Drop(QFrame):
         e.setDropAction(Qt.CopyAction)
         self.files.emit([Path(u.toLocalFile()) for u in e.mimeData().urls()])
         e.accept()
-

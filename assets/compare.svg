@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 188" stroke-linecap="round" stroke-linejoin="round">
+<g transform="translate(160 94) scale(1) rotate(0)">
+<circle cx="0" cy="0" r="89" fill="#dce4ff"/>
+<circle cx="-144" cy="-46" r="3" fill="#a3b8fa"/>
+<circle cx="142" cy="26" r="4" fill="#a3b8fa"/>
+<circle cx="-107" cy="69" r="2" fill="#a3b8fa"/>
+<circle cx="123" cy="-66" r="2" fill="#a3b8fa"/>
+<path d="M-144 27h12m-6-6v12M133-31h14m-7-7v14" stroke="#8ca7f6" stroke-width="2" fill="none" />
+<g transform="translate(-56 -4) scale(1) rotate(-8)">
+<rect x="-42" y="-54" width="90" height="116" rx="9" fill="#c3d0f9" stroke="none" stroke-width="1" />
+<rect x="-45" y="-59" width="90" height="116" rx="9" fill="#ffffff" stroke="#b0c1f3" stroke-width="1.2" />
+<rect x="-31" y="-41" width="34" height="6" rx="3" fill="#405bd0" stroke="none" stroke-width="1" />
+<rect x="-31" y="-25" width="60" height="4" rx="2" fill="#d4def5" stroke="none" stroke-width="1" />
+<rect x="-31" y="-12" width="49" height="4" rx="2" fill="#d4def5" stroke="none" stroke-width="1" />
+<rect x="-31" y="1" width="61" height="4" rx="2" fill="#d4def5" stroke="none" stroke-width="1" />
+<rect x="-31" y="14" width="55" height="4" rx="2" fill="#d4def5" stroke="none" stroke-width="1" />
+<rect x="-31" y="27" width="33" height="4" rx="2" fill="#d4def5" stroke="none" stroke-width="1" />
+<rect x="-36" y="-19" width="72" height="16" rx="3" fill="#ffd9df" stroke="none" stroke-width="1" />
+<rect x="-30" y="-13" width="40" height="4" rx="2" fill="#e64a60" stroke="none" stroke-width="1" />
+<path d="M20 -11h10" stroke="#e64a60" stroke-width="2" fill="none" />
+</g>
+<g transform="translate(56 4) scale(1) rotate(8)">
+<rect x="-42" y="-54" width="90" height="116" rx="9" fill="#c3d0f9" stroke="none" stroke-width="1" />
+<rect x="-45" y="-59" width="90" height="116" rx="9" fill="#ffffff" stroke="#b0c1f3" stroke-width="1.2" />
+<rect x="-31" y="-41" width="34" height="6" rx="3" fill="#405bd0" stroke="none" stroke-width="1" />
+<rect x="-31" y="-25" width="60" height="4" rx="2" fill="#d4def5" stroke="none" stroke-width="1" />
+<rect x="-31" y="-12" width="49" height="4" rx="2" fill="#d4def5" stroke="none" stroke-width="1" />
+<rect x="-31" y="1" width="61" height="4" rx="2" fill="#d4def5" stroke="none" stroke-width="1" />
+<rect x="-31" y="14" width="55" height="4" rx="2" fill="#d4def5" stroke="none" stroke-width="1" />
+<rect x="-31" y="27" width="33" height="4" rx="2" fill="#d4def5" stroke="none" stroke-width="1" />
+<rect x="-36" y="6" width="72" height="16" rx="3" fill="#c7f5e1" stroke="none" stroke-width="1" />
+<rect x="-30" y="12" width="40" height="4" rx="2" fill="#0c996f" stroke="none" stroke-width="1" />
+<path d="M20 14h10m-5-5v10" stroke="#0c996f" stroke-width="2" fill="none" />
+</g>
+<circle cx="1" cy="48" r="25" fill="#ffffff"/>
+<circle cx="1" cy="48" r="21" fill="#405bd0"/>
+<g transform="translate(-11.5 35.5) scale(1.0416666666666667) rotate(0)">
+<path d="M9 5H3v14h6m6-14h6v14h-6M12 2v20M6 9h2m8 0h2M6 13h2m8 0h2" stroke="#ffffff" stroke-width="2" fill="none" />
+</g>
+</g>
+</svg>

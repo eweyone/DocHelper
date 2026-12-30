@@ -22,7 +22,8 @@ class Toggle(QPushButton):
         self.indicator(checked)
 
     def indicator(self, checked):
-        self.setIcon(icon("check", "#405bd0" if checked else "transparent", 14))
+        color = "#a6baff" if self.window().property("dark") else "#405bd0"
+        self.setIcon(icon("check", color if checked else "transparent", 14))
 
 
 def dot(line, color, size=9):
@@ -127,14 +128,14 @@ class ChangeCard(QFrame):
         super().__init__(page.canvas, Qt.Popup)
         self.page = page
         self.setObjectName("changeCard")
-        self.setStyleSheet("#changeCard {background:white;border:1px solid #cbd4e4;border-radius:10px}")
+
         layout = box(self, pad=14, gap=8)
         head = row(layout)
         self.title = label(head, "", "strong", weight=1)
         button(head, "Закрыть", self.hide, "link")
         self.field = QPlainTextEdit()
         self.field.setReadOnly(True)
-        self.field.setStyleSheet("border:0;background:#f5f7fb;padding:8px;font-size:14px")
+        self.field.setObjectName("changeField")
         layout.addWidget(self.field)
         actions = row(layout)
         button(actions, "← Назад", lambda: self.step(-1))

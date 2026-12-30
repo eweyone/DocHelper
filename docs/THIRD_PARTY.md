@@ -6,6 +6,10 @@
 
 Значки форматов и скелетоны экранов загрузки рисует DocHelper средствами Qt (QPainter, QLinearGradient и QTimer). Внешние наборы значков и дополнительные библиотеки для анимации не используются.
 
+Иллюстрации главной страницы и значки солнца и луны входят в ресурсы DocHelper. Шрифты и пакеты значков сторонних разработчиков не требуются.
+
+Для экспорта DOCX и XLSX в PDF опционально используются Windows PowerShell и COM установленного Microsoft Word или Excel (метод ExportAsFixedFormat). Эти приложения не входят в пакет. Для автономной обработки используются Qt, PDFium и стандартная библиотека Python. Установка дополнительных пакетов не нужна.
+
 Для создания черновика выпуска издатель использует [GitHub CLI](https://github.com/cli/cli) (MIT). Утилита устанавливается отдельно и не входит в EXE.
 
 - Python 3.13.14, Python Software Foundation, PSF License. https://docs.python.org/3/license.html
@@ -14,4 +18,3 @@
 - Исходные тексты Qt и Qt for Python доступны на https://download.qt.io/official_releases/qt/ и https://code.qt.io/cgit/pyside/pyside-setup.git/
 - PyInstaller 6.22.3, PyInstaller Development Team, GPL с исключением для загрузчика. https://pyinstaller.org/en/stable/license.html
 - pypdfium2 5.16.1, BSD-3-Clause или Apache-2.0, и PDFium 161.0.8216.0. Тексты лицензий поставляются в каталоге licenses/pypdfium2 внутри сборки.
-
