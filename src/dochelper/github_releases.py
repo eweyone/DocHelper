@@ -8,7 +8,7 @@ from urllib.request import build_opener, HTTPRedirectHandler, Request
 
 from . import NAME, __version__
 
-REPOSITORY = "eweyone/DocHelper"
+REPOSITORY = "eweyone/Docami"
 API = f"https://api.github.com/repos/{REPOSITORY}/releases"
 DOWNLOADS = f"https://github.com/{REPOSITORY}/releases/download/"
 MAX_RESPONSE = 2 * 1024**2

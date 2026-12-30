@@ -45,6 +45,13 @@ class XmlTests(unittest.TestCase):
         b = '<r><x id="b">B</x><x id="a">Другое</x></r>'
         self.assertEqual([x.category for x in self.compare(a, b).changes.values()], [CONTENT, STRUCTURE])
 
+    def test_repeated_key_and_order(self):
+        a = '<r><x code="1">A</x><x code="1">B</x></r>'
+        b = a.replace("<r>", '<r><x code="1">C</x>')
+        self.assertEqual(len(self.compare(a, b).changes), 2)  # Новый элемент и его атрибут.
+        sheet = self.compare("<r><a/><b/></r>", "<r><b/><a/></r>")
+        self.assertIn("2 → 1", sheet.changes[2, 0].details)
+
     def test_mixed_content_and_spaces(self):
         for a, b in (("<r> a </r>", "<r>a</r>"), ("<r>x<i/>y</r>", "<r>x<i/>z</r>"),
                      ('<r xml:space="preserve"> <i/></r>', '<r xml:space="preserve"><i/></r>'),

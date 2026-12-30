@@ -89,7 +89,7 @@ def read_xml(path, signatures):
         parser.Parse(raw, True)
     except expat.ExpatError as exc:
         raise ReportError(f"Некорректный XML в {path.name}. Строка {exc.lineno}, столбец {exc.offset+1}.") from exc
-    except (LookupError, ValueError, UnicodeError) as exc:
+    except (LookupError, ValueError) as exc:
         raise ReportError(f"Не удалось прочитать кодировку XML в {path.name}.") from exc
     return stack[0].children[0]
 
@@ -102,9 +102,9 @@ def identity(node):
 
 
 def aligned(left, right):
-    """Сначала сопоставляем записи с ключом, затем точные совпадения и одноимённые остатки."""
+    """Точные совпадения приоритетны даже при повторении ключа у нескольких записей."""
     pairs, used = {}, set()
-    for key in (identity, lambda n: (n.name, n.signature, n.text), lambda n: n.name):
+    for key in (lambda n: (n.name, n.signature, n.text), identity, lambda n: n.name):
         available = defaultdict(deque)
         for j, node in enumerate(right):
             if j not in used:
@@ -145,7 +145,7 @@ def compare_xml(first, second):
     sheet = SheetPair("XML", line_numbers=([], []))
     budget = 32 * 1024**2
 
-    def emit(nodes, paths, depth, moved=False):
+    def emit(nodes, paths, depth, moved=None):
         nonlocal budget
         pos = len(sheet.line_numbers[0]), 0
         a, b = nodes
@@ -165,6 +165,8 @@ def compare_xml(first, second):
             sheet.changes[pos] = Info(("Добавлен " if b else "Удалён ") + kind, details, STRUCTURE)
         elif moved or a.name != b.name:
             title = "Изменён порядок" if moved else "Изменено имя элемента"
+            if moved:
+                details += f"\nПозиция в группе — {moved[0]} → {moved[1]}"
             sheet.changes[pos] = Info(title, details, MIXED if a.text != b.text else STRUCTURE)
         elif a.text != b.text:
             sheet.changes[pos] = Info("Изменён атрибут" if attr else "Изменён текст", details, CONTENT)
@@ -181,7 +183,7 @@ def compare_xml(first, second):
                 pair = [group[k] if k is not None else None for group, k in zip(children, (i, j))]
                 subpaths = [p+"/"+group[k] if k is not None else ""
                             for p, group, k in zip(paths, names, (i, j))]
-                emit(pair, subpaths, depth+1, reordered)
+                emit(pair, subpaths, depth+1, (i+1, j+1) if reordered else None)
 
     emit(roots, ["/"+root.name for root in roots], 0)
     return ParallelResult([sheet], f"XML   ·   Отличий — {len(sheet.changes)}")
