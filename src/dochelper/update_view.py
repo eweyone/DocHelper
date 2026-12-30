@@ -2,14 +2,14 @@
 from datetime import datetime
 from pathlib import Path
 from queue import Queue, Empty
-import sys
 from threading import Thread
 
-from PySide6.QtCore import QObject, QStandardPaths, Qt, QTimer, Signal
+from PySide6.QtCore import QObject, Qt, QTimer, Signal
 from PySide6.QtWidgets import QMessageBox, QPlainTextEdit, QWidget
 
 from . import NAME, __version__, installer, updates
-from .loading import Skeleton
+from .loading import Skeleton, Meter
+from .progress import Progress
 from .appearance import Switch
 from .widgets import box, row, label, button, panel
 
@@ -82,6 +82,7 @@ class Updates(QObject):
         self.notified = None
         self.hourly = QTimer(self, interval=60 * 60 * 1000)
         self.hourly.timeout.connect(self.automatic_check)
+        self.progress = Progress("Проверка обновлений…")
         self.results = Queue()
         self.timer = QTimer(self, interval=100)
         self.timer.timeout.connect(self.poll)
@@ -96,9 +97,7 @@ class Updates(QObject):
         if self.source is None:
             self.status = "В этой версии автоматические обновления отключены."
         if not self.installed:
-            self.status = f"Установите {NAME} в профиль Windows, чтобы создать ярлык на рабочем столе."
-            if not getattr(sys, "frozen", False):
-                self.status = "Запуск из исходного кода. Автоматические обновления отключены."
+            self.status = "Запуск из исходного кода. Автоматические обновления отключены."
 
     def enabled(self, name):
         return self.settings.value("updates/" + name, name != "onClose", type=bool)
@@ -138,13 +137,16 @@ class Updates(QObject):
 
     def run(self, work, status):
         self.busy = True
+        self.progress = Progress(status)
         self.status = status
         self.changed.emit()
         self.timer.start()
         self.timeout.start()
-        Thread(target=background, args=(work, self.results), daemon=True).start()
+        Thread(target=background, args=(lambda: self.progress.track(work), self.results), daemon=True).start()
 
     def waiting(self):
+        if self.downloading and self.progress.value[1]:
+            return
         self.status = "Ожидаю ответа сети. Можно продолжить работу или закрыть программу."
         self.changed.emit()
 
@@ -191,19 +193,6 @@ class Updates(QObject):
         if not self.window.job:
             self.window.open_settings(True)
 
-    def install(self):
-        if self.active_work():
-            QMessageBox.information(self.window, "Установка", "Завершите работу с документами и освободите список загрузки.")
-            return
-        try:
-            desktop = Path(QStandardPaths.writableLocation(QStandardPaths.DesktopLocation))
-            target = installer.install(self.home, Path(sys.executable), desktop)
-            self.settings.sync()
-            installer.launch(target)
-            self.window.close()
-        except (OSError, updates.UpdateError) as exc:
-            QMessageBox.warning(self.window, "Установка", f"Не удалось завершить установку.\n{exc}")
-
     def apply(self, restart):
         if not self.ready or self.installing or self.busy or self.window.job:
             return False
@@ -248,6 +237,8 @@ class UpdatePage(QWidget):
         card = panel(layout, pad=18, gap=8)
         self.title = label(card, "", "heading", True)
         self.status = label(card, "", "sub", True)
+        self.meter = Meter()
+        card.addWidget(self.meter)
         self.notes = QPlainTextEdit()
         self.notes.setReadOnly(True)
         self.notes.setFixedHeight(85)
@@ -279,6 +270,10 @@ class UpdatePage(QWidget):
         c = self.control
         release = c.available
         self.status.setText(c.status)
+        self.status.setVisible(not c.busy or c.status.startswith("Ожидаю"))
+        self.meter.state = c.progress
+        self.meter.setAccessibleName(c.progress.value[0])
+        self.meter.setVisible(c.busy)
         self.last.setVisible(c.installed and c.source is not None)
         self.check.setVisible(c.installed and c.source is not None)
         self.check.setEnabled(not c.busy)
@@ -287,11 +282,6 @@ class UpdatePage(QWidget):
         self.pending_action.setVisible(c.busy)
         self.notes.setVisible(bool(release) and not checking)
         self.close_btn.setVisible(bool(release) and not c.later)
-        if not c.installed:
-            self.title.setText("Установка на этот компьютер")
-            self.action.setText("Установить и открыть")
-            self.action.setVisible(getattr(sys, "frozen", False))
-            return
         if c.source is None:
             self.title.setText("Автономная версия")
             self.action.hide()
@@ -309,9 +299,7 @@ class UpdatePage(QWidget):
         self.action.setToolTip("Дождитесь завершения обработки." if c.window.job else "")
 
     def perform(self):
-        if not self.control.installed:
-            self.control.install()
-        elif self.control.ready:
+        if self.control.ready:
             self.control.apply(True)
         else:
             self.control.fetch()

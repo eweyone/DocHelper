@@ -6,6 +6,7 @@ from zipfile import ZipFile, ZIP_DEFLATED
 
 from dochelper.files import ReportError
 from dochelper import ROOT
+from .progress import report
 
 OFFICE = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
 PACKAGE = "http://schemas.openxmlformats.org/package/2006/relationships"
@@ -48,6 +49,11 @@ def write_copy(doc, target):
     app = Path(sys.executable).parent if getattr(sys,"frozen",False) else ROOT
     if target.parent == app or (getattr(sys,"frozen",False) and target.is_relative_to(app)):
         raise ReportError("Выберите папку вне программы.")
+    return prepare_copy(doc, target)
+
+
+def prepare_copy(doc, target):
+    """Формируем DOCX в рабочей папке до выбора места сохранения."""
     if target.exists():
         raise ReportError("Файл с таким именем уже существует. Укажите новое имя.")
     with NamedTemporaryFile(dir=target.parent, suffix=".tmp", delete=False) as tmp:
@@ -59,6 +65,7 @@ def write_copy(doc, target):
             archive.writestr("_rels/.rels",f'<Relationships xmlns="{PACKAGE}"><Relationship Id="rId1" '
                              f'Type="{OFFICE}/officeDocument" Target="word/document.xml"/></Relationships>')
             for i,(page,(width,height)) in enumerate(zip(doc.pages,doc.dimensions),1):
+                report("Создание Word", i-1, len(doc.pages), "Страниц готово")
                 scale = min(1,1584/max(width,height))
                 parts.append(picture(i,width*scale,height*scale,i==len(doc.pages)))
                 links.append(f'<Relationship Id="rId{i}" Type="{OFFICE}/image" Target="media/page{i}.png"/>')

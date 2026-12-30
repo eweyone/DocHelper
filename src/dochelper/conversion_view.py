@@ -2,17 +2,19 @@
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QComboBox, QFileDialog, QListWidget, QSizePolicy, QSpinBox, QWidget
+from PySide6.QtCore import Qt, QEvent, QObject
+from PySide6.QtWidgets import QComboBox, QFileDialog, QListWidget, QSpinBox, QWidget
 
 from .appearance import Switch
 from .convert_text import sheet_names
-from .conversion import FORMATS, convert, formats, save_result
+from .conversion import FORMATS, convert, formats
 from .document_menu import file_icon, FileName, FormatStrip
-from .loading import Skeleton
+from .loading import Meter
+from .progress import report
+from .result_preview import PreviewDialog, read_page
 from .widgets import Drop, box, button, label, panel, row
 
-TITLES = {"pdf": "PDF", "docx": "Word", "editable": "Word · текст", "txt": "Текст (TXT)",
+TITLES = {"pdf": "PDF", "docx": "Word (DOCX)", "editable": "Word · текст", "txt": "Текст (TXT)",
           "csv": "CSV", "xlsx": "Excel", "png": "PNG", "jpg": "JPEG"}
 
 
@@ -27,8 +29,12 @@ def beta_badge(layout, button=None):
         button.setAccessibleDescription("Beta. " + badge.toolTip())
 
 
-class Conversion:
+INTRO = "После конвертации проверьте результат в окне предпросмотра и нажмите «Сохранить»."
+
+
+class Conversion(QObject):
     def __init__(self, window, layout):
+        super().__init__(window)
         self.window = window
         layout.setSpacing(10)
         self.paths = []
@@ -38,7 +44,7 @@ class Conversion:
         label(heading, "Конвертация документов", "title")
         beta_badge(heading)
         heading.addStretch()
-        self.intro = label(layout, "После конвертации откроется окно «Сохранить как».", "dropStatus")
+        self.intro = label(layout, INTRO, "dropStatus", True)
         columns = row(layout, 18)
         layout.setStretchFactor(columns, 1)
         self.drop = Drop()
@@ -51,16 +57,18 @@ class Conversion:
         self.remove.setAccessibleName("Убрать файлы")
         left.addStretch()
         self.art = label(left, "")
-        names = {ext: ext[1:].upper() for ext in FORMATS if ext != ".jpg"}
+        names = {ext: ext[1:].upper() for ext in FORMATS if ext not in (".jpg", ".doc")}
         self.examples = FormatStrip(names, captions=False)
         self.format_title = label(left, "Доступные форматы результата", "sub")
         self.format_title.setAlignment(Qt.AlignCenter)
-        left.addWidget(self.examples)
+        strip = row(left, 0)
+        strip.addStretch()
+        strip.addWidget(self.examples, 100)
+        strip.addStretch()
         self.name = FileName(left, "dropName")
         self.name.setFixedHeight(34)
-        self.details = label(left, "", "sub")
-        self.details.setTextFormat(Qt.PlainText)
-        self.details.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+        self.details = FileName(left, "sub")
+        left.setStretchFactor(self.details, 0)
         for item in (self.name, self.art, self.details):
             item.setAlignment(Qt.AlignCenter)
         self.order = QListWidget()
@@ -69,11 +77,11 @@ class Conversion:
         self.order.setMaximumHeight(178)
         self.order.setAccessibleName("Порядок изображений в PDF")
         left.addWidget(self.order)
-        left.addStretch()
+        left.addSpacing(16)
         self.browse = button(left, "", self.select, "browseFile", "folder")
         left.setAlignment(self.browse, Qt.AlignCenter)
         left.addStretch()
-        right = panel(columns, weight=1, pad=18, gap=8)
+        right = self.right = panel(columns, weight=1, pad=18, gap=8)
         label(right, "Формат нового файла", "heading")
         self.empty = label(right, "Добавьте файл, чтобы увидеть доступные форматы.", "dropStatus", True, 1)
         self.empty.setAlignment(Qt.AlignCenter)
@@ -114,11 +122,27 @@ class Conversion:
         self.output.setTextFormat(Qt.PlainText)
         self.status = label(right, "", "sub", True)
         self.status.setTextFormat(Qt.PlainText)
-        self.loading = Skeleton()
-        self.loading.setFixedHeight(16)
+        self.preview = self.page = None
+        self.loading = Meter()
         right.addWidget(self.loading)
         self.action = button(right, "Конвертировать", self.run, "primary")
         self.clear()
+        window.installEventFilter(self)
+        self.resize_options()
+
+    def eventFilter(self, obj, event):
+        if event.type() == QEvent.Resize:
+            self.resize_options()
+        return False
+
+    def resize_options(self):
+        compact = self.window.height() < 710
+        pad = 11 if compact else 18
+        self.right.setContentsMargins(pad, pad, pad, pad)
+        self.right.setSpacing(4 if compact else 8)
+        for option, _ in self.choices.values():
+            option.setFixedHeight(35 if compact else 44)
+            option.layout().setContentsMargins(3, 0, 3, 0)
 
     def number(self, line, caption, low, high, value):
         label(line, caption, "sub")
@@ -131,14 +155,17 @@ class Conversion:
         return field
 
     def invalidate(self):
+        self.close_preview()
+        self.page = None
         if self.temp:
             self.temp.cleanup()
         self.temp = self.result = None
         self.saved = False
         self.status.clear()
+        self.hint.show()
         self.status.hide()
         self.action.setText("Конвертировать")
-        self.intro.setText("После конвертации откроется окно «Сохранить как».")
+        self.intro.setText(INTRO)
 
     def clear(self):
         self.pick([])
@@ -153,7 +180,7 @@ class Conversion:
     def pick(self, paths):
         options = formats(paths)
         if paths and (not options or len(paths)>150 or any(not p.is_file() for p in paths)):
-            return self.window.error("Выберите DOCX, PDF, XLSX, CSV, TXT или до 150 изображений PNG и JPEG.")
+            return self.window.error("Выберите DOC, DOCX, PDF, XLSX, CSV, TXT или до 150 изображений PNG и JPEG.")
         self.paths = paths
         self.order.clear()
         self.orientation.setCurrentIndex(0)
@@ -171,13 +198,13 @@ class Conversion:
         self.empty.setVisible(not paths)
         self.name.set_name(paths[0] if single else None)
         self.details.setToolTip("")
-        self.details.setText("DOCX, PDF, XLSX, CSV, TXT, PNG, JPEG")
+        self.details.set_value("DOC / DOCX, PDF, XLSX, CSV, TXT, PNG, JPEG")
         if single:
             self.art.setPixmap(file_icon(paths[0].suffix.lower(), 86))
-            self.details.setText(str(paths[0].parent))
+            self.details.set_value(str(paths[0].parent))
             self.details.setToolTip(str(paths[0]))
         elif paths:
-            self.details.setText(f"Файлов — {len(paths)}. Перетащите для сортировки")
+            self.details.set_value(f"Файлов — {len(paths)}. Перетащите для сортировки")
             for path in paths:
                 self.order.addItem(path.name)
                 item = self.order.item(self.order.count()-1)
@@ -193,7 +220,7 @@ class Conversion:
             self.choose(None)
             self.empty.setText("Читаем список листов…")
             self.empty.show()
-            self.loading.show()
+            self.loading.begin("Читаем список листов…")
             self.window.run(lambda: sheet_names(paths[0]), self.show_sheets, self.finish)
         else:
             self.empty.setText("Добавьте файл, чтобы увидеть доступные форматы.")
@@ -240,6 +267,8 @@ class Conversion:
             hint = "Только текст без оформления."
         elif kind == "xlsx":
             hint = "Поля CSV будут сохранены как текст."
+        if source == ".doc":
+            hint = "Из DOC переносится основной текст без исходной вёрстки, рисунков и колонтитулов."
         self.hint.setText(hint)
         ext = "docx" if kind == "editable" else kind
         self.output.setText(self.paths[0].with_suffix("."+ext).name if kind else "")
@@ -249,7 +278,7 @@ class Conversion:
             self.clear()
             return
         if self.result:
-            self.save()
+            self.open_preview()
             return
         paths = self.paths
         if len(paths)>1:
@@ -262,12 +291,24 @@ class Conversion:
                       fit=self.fit.isChecked())
         self.status.hide()
         self.action.setText("Конвертация…")
-        self.loading.setAccessibleName("Подготовка файла")
-        self.loading.show()
-        self.window.run(lambda: convert(paths, kind, folder, **params), self.ready, self.finish)
+        self.suggested = paths[0]
+        self.hint.hide()
+        self.output.hide()
+        self.action.hide()
+        state = self.loading.begin("Подготовка файла…")
+
+        def prepare():
+            result = convert(paths, kind, folder, **params)
+            report("Подготовка предпросмотра…")
+            return result, read_page(result.path)
+
+        self.window.run(prepare, self.ready, self.finish, state)
 
     def finish(self, failed):
         self.loading.hide()
+        self.action.show()
+        self.hint.show()
+        self.output.show()
         if failed:
             if self.kind is None:
                 self.clear()
@@ -275,42 +316,34 @@ class Conversion:
             self.status.show()
             self.status.setText("Не удалось выполнить операцию. Проверьте файл и повторите попытку.")
 
-    def ready(self, result):
-        self.result = result
-        self.save()
+    def ready(self, prepared):
+        self.result, self.page = prepared
+        self.suggested = self.suggested.with_suffix(self.result.path.suffix)
+        self.output.setText(self.suggested.name)
+        self.intro.setText("Результат готов. Откройте предпросмотр, чтобы сохранить файл.")
+        self.status.hide()
+        self.action.setText("Открыть предпросмотр")
+        self.open_preview()
 
-    def save(self):
-        result = self.result
-        ext = result.path.suffix
-        name = self.paths[0].with_suffix(ext)
-        self.output.setText(name.name)
-        self.intro.setText("Готово к сохранению.")
-        self.status.show()
-        self.status.setText("Подготовлено в " + result.engine)
-        self.action.setText("Сохранить как…")
-        if not name.parent.is_dir():
-            name = Path.home()/name.name
-        target, _ = QFileDialog.getSaveFileName(self.window, "Сохранить как", str(name),
-                                                 f"{ext[1:].upper()} (*{ext})")
-        if not target:
-            return
-        path = Path(target)
-        if not path.suffix:
-            path = path.with_suffix(ext)
-        self.loading.setAccessibleName("Сохранение файла")
-        self.loading.show()
-        self.action.setText("Сохранение…")
-        self.window.run(lambda: save_result(result, path), self.complete, self.saved_or_retry)
+    def close_preview(self):
+        if self.preview:
+            self.preview.close()
+            self.preview.deleteLater()
+            self.preview = None
 
-    def saved_or_retry(self, failed):
-        self.loading.hide()
-        if failed:
-            self.action.setText("Сохранить как…")
+    def open_preview(self):
+        if not self.preview:
+            self.preview = PreviewDialog(self.window, self.result, self.suggested, self.page, self.complete)
+        self.preview.open()
 
     def complete(self, path):
         self.intro.setText("Файл сохранён. Оригинал не изменён.")
+        self.hint.hide()
         self.output.setText(path.name)
+        self.status.show()
         self.status.setText(f"{self.result.engine}  ·  {path.parent}")
+        self.close_preview()
+        self.page = None
         self.saved = True
         self.result = None
         self.temp.cleanup()

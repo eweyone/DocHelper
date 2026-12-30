@@ -8,7 +8,9 @@ import time
 from tempfile import TemporaryDirectory
 from uuid import uuid4
 
-from PySide6.QtCore import QFile, QLockFile
+from PySide6.QtCore import QLockFile
+from .windows_brand import shortcut
+from .progress import report, copy_with_progress
 from .updates import PUBLIC_KEY, UpdateError, atomic, digest, staged, validate_file
 
 from . import NAME as TITLE, PROFILE
@@ -40,26 +42,22 @@ def launch(exe, *args):
                             env=dict(os.environ, PYINSTALLER_RESET_ENVIRONMENT="1"))
 
 
-def install(home, source, desktop):
+def install(home, source, desktop=None):
+    home.mkdir(parents=True, exist_ok=True)
     target = home / NAME
     if not target.exists():
         with TemporaryDirectory(dir=home) as tmp:
             copy = Path(tmp) / NAME
-            shutil.copyfile(source, copy)
+            copy_with_progress(source, copy, "Копируем файлы")
+            report("Проверяем установку…")
             if digest(copy) != digest(source):
                 raise UpdateError("Не удалось проверить локальную копию.")
             copy.rename(target)  # Windows откажет при совпадении имён.
     elif digest(target) != digest(source):
         raise UpdateError(f"В профиле уже есть другая версия. Запустите её через ярлык {TITLE}.")
-    link = desktop / f"{TITLE}.lnk"
-    if link.exists():
-        if QFile.symLinkTarget(str(link)) and Path(QFile.symLinkTarget(str(link))) == target:
-            return target
-        link = desktop / f"{TITLE} (новая версия).lnk"
-    if link.exists() and Path(QFile.symLinkTarget(str(link))) != target:
-        raise UpdateError(f"Ярлык уже занят. Создайте ярлык вручную для {target}")
-    if not link.exists() and not QFile.link(str(target), str(link)):
-        raise UpdateError(f"Программа скопирована. Создайте ярлык вручную для {target}")
+    if desktop is not None:
+        report("Создаём ярлык…")
+        shortcut(desktop, target)
     return target
 
 

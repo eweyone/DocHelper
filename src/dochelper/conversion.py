@@ -17,12 +17,14 @@ from .convert_text import csv_to_excel, export_sheet, sheet_names, sheets, text_
 from .document_diff import read_document
 from .files import ReportError
 from .grid_diff import read_lines
-from .pdf_copy import write_copy
+from .progress import report, copy_with_progress
+from .legacy_word import read_doc
+from .pdf_copy import prepare_copy
 from .word_preview import word_pdf
 
 IMAGES = {".png", ".jpg", ".jpeg"}
 FORMATS = {
-    ".docx": ("pdf", "txt"), ".pdf": ("docx", "editable", "txt", "png", "jpg"),
+    ".doc": ("docx", "pdf", "txt"), ".docx": ("pdf", "txt"), ".pdf": ("docx", "editable", "txt", "png", "jpg"),
     ".xlsx": ("pdf", "csv", "txt"), ".txt": ("docx", "pdf"), ".csv": ("xlsx",),
     ".png": ("pdf", "jpg"), ".jpg": ("pdf", "png"), ".jpeg": ("pdf", "png"),
 }
@@ -70,6 +72,7 @@ def images_to_pdf(paths, target):
     writer.setResolution(150)
     with QPainter(writer) as painter:
         for index, path in enumerate(paths):
+            report("Создание PDF", index, len(paths), "Изображений готово")
             image = load_image(path)
             if index and not writer.newPage():
                 raise ReportError("Не удалось добавить страницу PDF.")
@@ -121,7 +124,8 @@ def pdf_text(path):
     with pdf.PdfDocument(path) as book:
         if len(book) > 500:
             raise ReportError("Для извлечения текста выберите PDF до 500 страниц.")
-        for page in book:
+        for index, page in enumerate(book):
+            report("Извлечение текста", index, len(book), "Страниц готово")
             text = page.get_textpage()
             if text.count_chars() > 100000:
                 raise ReportError("На странице слишком много символов.")
@@ -140,6 +144,7 @@ def pdf_images(source, target, first, last, quality):
         raise ReportError(f"Проверьте диапазон. В PDF страниц — {len(doc.pages)}.")
     pages = []
     for n in range(first, last+1):
+        report("Сохранение страниц", n-first, last-first+1, "Страниц готово")
         page = target.with_stem(f"page-{n:03}")
         if page.suffix == ".png":
             page.write_bytes(doc.pages[n-1])
@@ -148,6 +153,7 @@ def pdf_images(source, target, first, last, quality):
         pages.append(page)
     if len(pages) == 1:
         return pages[0]
+    report("Упаковка изображений…")
     with ZipFile(target.with_suffix(".zip"), "w") as archive:
         for page in pages:
             archive.write(page, page.name)
@@ -163,17 +169,30 @@ def convert(paths, kind, folder, *, first=1, last=0, quality=92,
     copies = []
     total = 0
     for i, original in enumerate(paths):
+        report("Подготовка файлов", i, len(paths), "Скопировано")
         total += original.stat().st_size
         if total > 64*1024**2:
             raise ReportError("Общий размер файлов превышает 64 МБ.")
         copy = folder / f"input-{i}{original.suffix.lower()}"
         shutil.copyfile(original, copy)
+        report("Подготовка файлов", i+1, len(paths), "Скопировано")
         copies.append(copy)
+    report("Конвертация документа…")
     source = copies[0]
     ext = source.suffix
     target = folder / ("result.docx" if kind == "editable" else "result."+kind)
     engine = NAME
     try:
+        if ext == ".doc":
+            text = read_doc(source)
+            if kind == "txt":
+                target.write_text(text, encoding="utf-8-sig")
+                return Result(target, engine)
+            source = folder/"text.docx"
+            text_to_word(text, source)
+            if kind == "docx":
+                return Result(source, engine)
+            ext = ".docx"
         if ext in (".xlsx", ".docx"):
             with ZipFile(source) as book:
                 if sum(i.file_size for i in book.infolist()) > 128*1024**2:
@@ -182,6 +201,8 @@ def convert(paths, kind, folder, *, first=1, last=0, quality=92,
             orientation, fit = 0, False
         if kind == "pdf":
             office_engine = None
+            if ext in (".xlsx", ".docx"):
+                report("Экспорт в PDF…")
             if ext == ".xlsx":
                 if sheet and sheet not in sheet_names(source):
                     raise ReportError("Лист недоступен. Выберите книгу заново.")
@@ -201,7 +222,7 @@ def convert(paths, kind, folder, *, first=1, last=0, quality=92,
                 if not len(book):
                     raise ReportError("Не удалось сформировать PDF.")
         elif ext == ".pdf" and kind == "docx":
-            write_copy(read_document(source), target)
+            prepare_copy(read_document(source), target)
         elif ext == ".pdf" and kind in ("jpg", "png"):
             target = pdf_images(source, target, first, last, quality)
         elif ext in IMAGES:
@@ -238,7 +259,7 @@ def save_result(result, destination):
         raise ReportError("Файл с таким именем уже существует. Выберите другое имя.")
     with TemporaryDirectory(dir=dest.parent) as tmp:
         staged = Path(tmp)/"copy"
-        shutil.copyfile(result.path, staged)
+        copy_with_progress(result.path, staged, "Сохраняем файл")
         try:
             staged.rename(dest)
         except FileExistsError as exc:

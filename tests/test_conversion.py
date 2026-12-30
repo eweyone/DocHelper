@@ -16,6 +16,7 @@ from dochelper.conversion import FORMATS, convert, formats, save_result
 from dochelper.convert_text import text_from_word, text_to_word, csv_to_excel
 from dochelper.files import ReportError
 from dochelper.window import Window
+from dochelper.result_preview import read_page
 from dochelper.xlsx import Workbook
 from test_documents import setUpModule, pdf as make_pdf
 from test_parallel import book
@@ -60,6 +61,14 @@ class ConversionTests(unittest.TestCase):
                         target = result.path
                         self.assertEqual(result.engine, "Docami")
                         self.assertGreater(target.stat().st_size, 0)
+                        preview = read_page(target)
+                        self.assertTrue(preview.content)
+                        if isinstance(preview.content, QImage):
+                            self.assertFalse(preview.content.isNull())
+                        if preview.count > 1:
+                            self.assertFalse(read_page(target, preview.count-1).content.isNull())
+                        if kind == "xlsx":
+                            self.assertEqual(preview.content[1][1], "001")
                         if target.suffix == ".pdf":
                             with pdf.PdfDocument(target) as doc:
                                 self.assertGreater(len(doc), 0)
@@ -172,15 +181,61 @@ class ConversionTests(unittest.TestCase):
             page.action.click()
             wait(window)
             self.assertFalse(errors)
+            ask.assert_not_called()
+            self.assertTrue(page.preview.isVisible())
+            page.preview.save.click()
+            self.assertTrue(page.preview.isVisible())
             self.assertEqual(Path(ask.call_args.args[2]), dest)
             self.assertTrue(page.result)
             self.assertFalse(dest.exists())
             with patch("dochelper.conversion_view.convert", side_effect=AssertionError):
+                page.preview.back.click()
                 page.action.click()
+                page.preview.save.click()
                 wait(window)
             self.assertTrue(page.saved)
             self.assertTrue(dest.read_bytes().startswith(b"%PDF-"))
             self.assertFalse(errors)
+
+    def test_preview_navigation_and_save_failure(self):
+        window = Window(self.root, restore=False)
+        self.addCleanup(window.close)
+        errors = []
+        window.error = errors.append
+        window.show()
+        window.convert_link.click()
+        page = window.conversion
+        page.pick([self.pdf])
+        for kind in ("docx", "png", "jpg"):
+            page.choose(kind)
+            page.action.click()
+            wait(window)
+            dialog = page.preview
+            self.assertTrue(dialog.next.isEnabled())
+            dialog.next.click()
+            wait(window)
+            self.assertEqual(dialog.index, 1)
+            self.assertFalse(dialog.next.isEnabled())
+            dialog.prev.click()
+            wait(window)
+            self.assertEqual(dialog.index, 0)
+            dialog.zoom.click()
+            self.assertTrue(dialog.actual)
+            dialog.back.click()
+        self.assertFalse(errors)
+        existing = self.root/"original.zip"
+        existing.write_bytes(b"keep")
+        page.action.click()
+        with patch.object(QFileDialog,"getSaveFileName", return_value=(str(existing), "")) as chooser:
+            page.preview.save.click()
+            wait(window)
+            self.assertEqual(Path(chooser.call_args.args[2]), self.pdf.with_suffix(".zip"))
+        self.assertEqual(existing.read_bytes(), b"keep")
+        self.assertTrue(errors)
+        self.assertTrue(page.preview.isVisible())
+        self.assertTrue(page.result.path.exists())
+        page.preview.reject()
+        page.clear()
 
     def test_beta_and_format_icons(self):
         window = Window(self.root, restore=False)
@@ -196,7 +251,7 @@ class ConversionTests(unittest.TestCase):
         self.assertEqual(window.pages.currentIndex(), 2)
         page = window.conversion
         icons = page.examples.icons
-        self.assertEqual(set(icons), set(FORMATS) - {".jpg"})
+        self.assertEqual(set(icons), set(FORMATS) - {".jpg", ".doc"})
         photos = [self.root/("фото"+ext) for ext in (".png", ".jpg", ".jpeg")]
         for photo in photos:
             photo.touch()

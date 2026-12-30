@@ -1,4 +1,4 @@
-"""Сборка только из кода, перечисленных настроек и ресурсов DocHelper."""
+"""Сборка только из кода, перечисленных настроек и ресурсов Docami."""
 import os
 from pathlib import Path
 import shutil
@@ -16,7 +16,7 @@ from publisher import DIST, RECEIPT, PUBLIC_KEY, record_build
 
 CONFIG = ("update.pub",)
 ALLOWED_MODULES = sys.stdlib_module_names | {
-    "dochelper", "_pyi_rth_utils", "PySide6", "shiboken6", "cryptography",
+    "dochelper", "olefile", "_pyi_rth_utils", "PySide6", "shiboken6", "cryptography",
     "pypdfium2", "pypdfium2_cfg", "pypdfium2_raw",
 }
 
@@ -60,7 +60,7 @@ def main():
             (staging/folder).mkdir()
         for filename in CONFIG:
             shutil.copyfile(ROOT/"config"/filename, staging/"config"/filename)
-        for pattern in ("*.svg","*.qss"):
+        for pattern in ("*.svg","*.qss","app.ico"):
             for path in ASSETS.glob(pattern):
                 shutil.copyfile(path,staging/"assets"/path.name)
         args=[sys.executable,"-m","PyInstaller","--onefile","--windowed",
@@ -76,10 +76,10 @@ def main():
         license_dir = next(p for p in package.files if p.parts[1:2] == ("licenses",))
         licenses = package.locate_file(license_dir.parts[0]) / "licenses"
         args.extend(["--add-data", str(licenses)+";licenses/pypdfium2"])
-        for component in ("cryptography", "cffi", "pycparser"):
+        for component in ("olefile", "cryptography", "cffi", "pycparser"):
             package = distribution(component)
             for entry in package.files:
-                if entry.name.startswith("LICENSE"):
+                if entry.name.startswith("LICENSE") and (component != "olefile" or ".dist-info" in str(entry)):
                     args.extend(["--add-data", str(package.locate_file(entry))+";licenses/"+component])
         subprocess.run(args+[str(ROOT/"src/main.py")],check=True)
         exe=staging/(PROFILE+".exe")

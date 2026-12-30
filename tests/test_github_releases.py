@@ -29,7 +29,8 @@ class GitHubTests(unittest.TestCase):
         self.content = b"example exe"
         self.release = u.Release(12, "0.4.3b", len(self.content), sha256(self.content).hexdigest(),
                                  "Исправлены ошибки")
-        self.base = gh.DOWNLOADS + "v0.4.3b/"
+        self.repo = "eweyone/Docami"
+        self.base = "https://github.com/eweyone/Docami/releases/download/v0.4.3b/"
         self.files = {}
         self.urls = []
         self.enterContext(patch("urllib.request.OpenerDirector.open", side_effect=self.request))
@@ -52,11 +53,14 @@ class GitHubTests(unittest.TestCase):
         self.assertEqual(timeout, 20)
         url = req.full_url
         self.urls.append(url)
-        if url == gh.API + "?per_page=20":
+        if url == gh.API + gh.LOOKUP:
+            return Response(json.dumps({"id":1517774053, "full_name":self.repo}).encode())
+        releases = gh.API + f"repos/{self.repo}/releases"
+        if url == releases + "?per_page=20":
             data = [dict(self.item, draft=True, published_at="2027", assets=[]),
                     dict(self.item, published_at="2025", assets=[]), self.item]
             return Response(json.dumps(data).encode())
-        if url == gh.API + "/latest":
+        if url == releases + "/latest":
             return Response(json.dumps(self.item).encode())
         return Response(self.files[url])
 
@@ -65,16 +69,27 @@ class GitHubTests(unittest.TestCase):
 
     def test_beta_and_pinned_download(self):
         self.assertEqual(self.check(), self.release)
-        self.assertEqual(self.urls, ["https://api.github.com/repos/eweyone/Docami/releases?per_page=20",
+        self.assertEqual(self.urls, [gh.API + gh.LOOKUP, "https://api.github.com/repos/eweyone/Docami/releases?per_page=20",
                                      self.base+"latest.json", self.base+"latest.sig"])
         self.item["tag_name"] = "v2"
         u.download(self.source, self.cache, self.release)
         self.assertEqual(self.urls[-1], self.base + self.release.filename)
         self.assertEqual(u.staged(self.cache, self.public, "0.4.2b"), self.release)
 
+    def test_renamed_repo(self):
+        self.repo = "eweyone/AnotherName"
+        self.base = f"https://github.com/{self.repo}/releases/download/v0.4.3b/"
+        self.publish(self.release)
+        self.assertEqual(self.check(), self.release)
+        self.assertIn("repos/eweyone/AnotherName/", self.urls[1])
+        for data in ({"id":1, "full_name":self.repo}, {"id":1517774053,"full_name":"other/Docami"},
+                     {"id":1517774053,"full_name":"eweyone/../elsewhere"}):
+            with patch.object(gh, "read_url", return_value=json.dumps(data)), self.assertRaises(u.UpdateError):
+                self.check()
+
     def test_stable_and_beta_channels(self):
         self.assertIsNone(self.check("0.4.2"))
-        self.assertEqual(self.urls, [gh.API + "/latest"])
+        self.assertEqual(self.urls, [gh.API + gh.LOOKUP, gh.API+"repos/eweyone/Docami/releases/latest"])
         self.item["prerelease"] = False
         with self.assertRaises(u.UpdateError):
             self.check("0.4.2")
@@ -85,7 +100,7 @@ class GitHubTests(unittest.TestCase):
         self.assertIsNone(self.check("0.4.3"))
 
     def test_no_releases_and_failures(self):
-        with patch("urllib.request.OpenerDirector.open", return_value=Response(b"[]")):
+        with patch.object(gh, "read_url", side_effect=[json.dumps({"id":1517774053,"full_name":self.repo}), "[]"]):
             self.assertIsNone(self.check())
         for data in [b"{}", b"invalid json", b"x" * (gh.MAX_RESPONSE+1)]:
             with patch("urllib.request.OpenerDirector.open", return_value=Response(data)):

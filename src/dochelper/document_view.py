@@ -1,6 +1,7 @@
 """Визуальное сравнение документов, таблиц и текста."""
 from functools import lru_cache
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 from PySide6.QtCore import Qt, QRectF, QTimer, QEvent
 from PySide6.QtGui import QColor, QImage, QKeySequence, QPainter, QPen, QShortcut
@@ -10,12 +11,15 @@ from PySide6.QtWidgets import (QComboBox, QFileDialog, QGraphicsScene,
 from .change_view import ChangeBar, ChangeCard, Toggle, description, tooltip
 from .change_info import BLUE, STRUCTURE
 from .document_diff import compare_documents
-from .document_menu import EXCEL, TEXT, XML, GRID_PAIRS, FORMATS, DocumentDrop, compatible, format_list, pair_title
+from .document_menu import EXCEL, TEXT, XML, GRID_PAIRS, FORMATS, DocumentDrop, compatible, family, format_list, pair_title
 from .grid_diff import compare_sheets, compare_lines
 from .grid_view import ParallelView
 from .xml_diff import compare_xml
-from .loading import ComparisonSkeleton, Skeleton
-from .pdf_copy import write_copy
+from .loading import ComparisonSkeleton, Meter
+from .pdf_copy import prepare_copy
+from .result_preview import PreviewDialog, read_page
+from .conversion import Result
+from . import NAME
 from dochelper.widgets import button, label, row
 
 
@@ -182,9 +186,8 @@ class DocumentComparison:
         heading = row(layout)
         self.title = label(heading, "", "title", weight=1)
         self.export = button(heading, "PDF в Word", self.export_pdf, "link")
-        self.saving = Skeleton()
-        self.saving.setAccessibleName("Сохранение страниц PDF в Word")
-        heading.addWidget(self.saving)
+        self.pdf_preview = self.pdf_temp = None
+        self.saving = Meter()
         self.export.setToolTip("Сохранить страницы PDF как изображения в новом DOCX без подсветки. Текст внутри изображений не редактируется.")
         self.reset = button(heading, "Очистить", self.clear, "clearComparison")
         self.start = button(heading, "Сравнить", self.run, "primary")
@@ -215,6 +218,7 @@ class DocumentComparison:
         layout.addWidget(self.bar)
         self.card = ChangeCard(self)
         self.hint = label(layout, "", "sub", True)
+        layout.addWidget(self.saving)
         details = row(layout)
         self.details = []
         for _ in range(2):
@@ -241,11 +245,15 @@ class DocumentComparison:
 
     @property
     def pair(self):
-        return tuple(path.suffix.lower() for path in self.paths if path)
+        return tuple(family(path.suffix.lower()) for path in self.paths if path)
+
+    @property
+    def legacy(self):
+        return any(p and p.suffix.lower() == ".doc" for p in self.paths)
 
     def expected(self, side):
         other = self.paths[1-side]
-        return compatible(other.suffix.lower() if other else None)
+        return compatible(family(other.suffix.lower()) if other else None)
 
     def remove(self, side):
         self.paths[side] = None
@@ -256,6 +264,7 @@ class DocumentComparison:
         self.invalidate()
 
     def invalidate(self):
+        self.clear_export()
         self.card.hide()
         self.all_changes = []
         self.parallel.clear()
@@ -278,7 +287,7 @@ class DocumentComparison:
         if self.pair == XML:
             note = "Сравниваются элементы, атрибуты и текст. Отступы между элементами игнорируются."
         if ".docx" in self.pair:
-            note += " DOCX показан упрощённо."
+            note = "В DOC сравнивается только основной текст." if self.legacy else note + " DOCX показан упрощённо."
         if ".pdf" in self.pair:
             note += " Для сканов доступна только визуальная сверка."
         self.hint.setText(note)
@@ -306,31 +315,50 @@ class DocumentComparison:
         layout.setStretchFactor(self.files, int(not ready))
         layout.setStretchFactor(self.panes, int(ready))
 
+    def clear_export(self):
+        if self.pdf_preview:
+            self.pdf_preview.close()
+            self.pdf_preview.deleteLater()
+            self.pdf_preview = None
+        if self.pdf_temp:
+            self.pdf_temp.cleanup()
+            self.pdf_temp = None
+
     def export_pdf(self):
-        side = next(i for i,path in enumerate(self.paths) if path.suffix.lower()==".pdf")
-        name = self.paths[side].stem + " — страницы.docx"
-        path,_ = QFileDialog.getSaveFileName(self.window,"Страницы PDF в Word · только изображения",name,
-                                               "Word (*.docx)",options=QFileDialog.DontConfirmOverwrite)
-        if path:
-            doc = self.views[side].document
-            hint = self.hint.text()
-            self.hint.setText("Сохраняю страницы без подсветки…")
-            self.saving.setFixedSize(self.export.size())
-            self.export.hide()
-            self.saving.show()
+        if self.pdf_preview:
+            self.pdf_preview.open()
+            return
+        side = self.pair.index(".pdf")
+        source = self.paths[side]
+        suggested = source.with_name(source.stem + " — страницы.docx")
+        doc = self.views[side].document
+        self.pdf_temp = TemporaryDirectory(dir=self.window.workspace)
+        target = Path(self.pdf_temp.name)/"result.docx"
+        state = self.saving.begin("Подготовка страниц Word…")
 
-            def finish(failed):
-                self.saving.hide()
-                self.export.show()
-                if failed:
-                    self.hint.setText(hint)
+        def prepare():
+            prepare_copy(doc, target)
+            return read_page(target)
 
-            self.window.run(lambda: write_copy(doc, Path(path)),
-                            lambda target: self.hint.setText("Сохранены изображения страниц · " + target.name),
-                            finish)
+        def finish(failed):
+            self.saving.hide()
+            if failed:
+                self.clear_export()
+
+        def complete(path):
+            self.hint.setText("Сохранены изображения страниц · " + path.name)
+            self.clear_export()
+
+        def ready(page):
+            self.pdf_preview = PreviewDialog(self.window, Result(target, NAME), suggested, page, complete)
+            self.pdf_preview.open()
+
+        self.window.run(prepare, ready, finish, state)
 
     def browse(self, i):
         kinds = " ".join("*"+ext for ext in self.expected(i))
+        if ".docx" in self.expected(i):
+            kinds += " *.doc"
         path, _ = QFileDialog.getOpenFileName(self.window, "Выберите документ", "",
                                                f"Документы ({kinds})")
         if path:
@@ -339,16 +367,16 @@ class DocumentComparison:
     def pick(self, i, paths):
         if len(paths) not in (1, 2):
             return self.window.error("Выберите один или два документа.")
-        if any(p.suffix.lower() not in FORMATS or not p.is_file() for p in paths):
-            return self.window.error("Проверьте файлы. Поддерживаются PDF, DOCX, XLSX, TXT и XML. Старый DOC или XLS сначала сохраните в новом формате.")
+        if any(family(p.suffix.lower()) not in FORMATS or not p.is_file() for p in paths):
+            return self.window.error("Проверьте файлы. Поддерживаются PDF, DOC, DOCX, XLSX, TXT и XML. Старый XLS сохраните в XLSX.")
         if len(paths) == 2:
             other, added = paths
         else:
             other, added = self.paths[1-i], paths[0]
         if other:
-            ext = other.suffix.lower()
+            ext = family(other.suffix.lower())
             options = compatible(ext)
-            if added.suffix.lower() not in options:
+            if family(added.suffix.lower()) not in options:
                 return self.window.error(f"С файлом {FORMATS[ext]} можно сравнить {format_list(options)}.")
         if len(paths) == 2:
             self.paths = list(paths)
@@ -371,16 +399,17 @@ class DocumentComparison:
             compare, message = compare_documents, "Сравниваю текст и готовлю страницы…"
         self.show_results(True)
         self.bar.counts(())
-        self.hint.setText(message)
+        self.hint.hide()
         for detail, view in zip(self.details, self.views):
             detail.show()
             view.show()
         self.loading.begin(message)
         done = self.grid_ready if self.pair in GRID_PAIRS else self.ready
-        self.window.run(lambda: compare(a, b), done, self.finish_loading)
+        self.window.run(lambda: compare(a, b), done, self.finish_loading, self.loading.meter.state)
 
     def finish_loading(self, failed):
         self.loading.hide()
+        self.hint.show()
         if failed:
             self.invalidate()
 
@@ -401,7 +430,7 @@ class DocumentComparison:
         empty = sum(len(doc.empty) for doc in docs)
         hint = "F3 / Shift+F3 — переход. Щелчок — подробности."
         if ".docx" in self.pair:
-            hint += " Вёрстка DOCX приблизительная."
+            hint += " DOC — только основной текст." if self.legacy else " Вёрстка DOCX приблизительная."
         if ".pdf" in self.pair:
             hint += " В PDF проверяются доступные свойства текста."
         if any(doc.unmatched for doc in docs):

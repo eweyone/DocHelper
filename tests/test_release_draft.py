@@ -46,6 +46,8 @@ class DraftTests(unittest.TestCase):
             return subprocess.CompletedProcess(cmd, 0, json.dumps(data).encode(), b"")
         if command == "api":
             self.assertEqual(args[:2], ["--hostname", "github.com"])
+            if args[2] == "repositories/1517774053":
+                return success({"id": 1517774053, "full_name": "eweyone/Docami"})
             self.assertTrue(args[2].startswith("repos/eweyone/Docami/"))
             if args[2].endswith("git/ref/heads/main"):
                 return success({"object": {"sha": "a"*40}})

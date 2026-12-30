@@ -93,16 +93,25 @@ class LoadingTests(unittest.TestCase):
         self.capture(self.window, "compact", ready=True)
         self.window.resize(1150, 800)
         self.assertTrue(p.export.isVisible())
-        target = self.root/"Копия.docx"
-        with patch.object(QFileDialog, "getSaveFileName", return_value=(str(target), "")):
+        with TemporaryDirectory() as dest, patch.object(QFileDialog, "getSaveFileName") as chooser:
+            target = Path(dest)/"Копия.docx"
+            chooser.return_value = str(target), ""
             self.during_job(p.export, "export", p.saving)
+            chooser.assert_not_called()
+            self.capture(p.pdf_preview, "export", ready=True)
+            p.pdf_preview.save.click()
+            wait(self.window)
+            self.assertEqual(Path(chooser.call_args.args[2]).parent, d.parent)
             self.assertTrue(target.is_file())
             self.assertFalse(self.errors)
             self.assertTrue(p.export.isVisible())
-            self.capture(self.window, "export", ready=True)
             hint = p.hint.text()
-            self.during_job(p.export, "export-error", p.saving)
+            p.export.click()
+            wait(self.window)
+            self.during_job(p.pdf_preview.save, "export-error", p.pdf_preview.loading)
             self.assertTrue(self.errors)
+            self.assertTrue(p.pdf_preview.isVisible())
+            p.pdf_preview.reject()
             self.assertEqual(p.hint.text(), hint)
             self.assertTrue(p.export.isVisible())
 
@@ -147,13 +156,16 @@ class LoadingTests(unittest.TestCase):
         self.window.convert_link.click()
         page = self.window.conversion
         src = self.root/"Письмо.txt"
-        src.write_text("Тест 123", encoding="utf-8")
+        src.write_text("Программа встречи\n\n10:00   Знакомство с проектом\n10:30   Обсуждение плана\n11:00   Вопросы и ответы", encoding="utf-8")
         page.pick([src])
         page.choices["pdf"][0].click()
         with patch.object(QFileDialog, "getSaveFileName", return_value=("", "")) as chooser:
             self.during_job(page.action, "conversion", page.loading)
             self.assertTrue(page.result)
-            self.capture(self.window, "conversion", ready=True)
+            chooser.assert_not_called()
+            self.capture(page.preview, "conversion", ready=True)
+            page.preview.save.click()
+            page.preview.back.click()
             page.clear()
             src.write_bytes(b"bad\x00file")
             page.pick([src])
@@ -186,6 +198,7 @@ class LoadingTests(unittest.TestCase):
         c.busy = True
         c.downloading = True
         c.status = "Загружаю и проверяю файлы…"
+        c.progress.value = ("Загрузка обновления", 40500000, 54000000, "МБ")
         c.changed.emit()
         self.capture(panel, "download")
         self.assertTrue(panel.notes.isVisible())

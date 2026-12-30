@@ -9,11 +9,9 @@ from tempfile import TemporaryDirectory
 from PyInstaller.archive.readers import CArchiveReader
 
 from dochelper import CHANGELOG, NAME, __version__
-from dochelper.github_releases import REPOSITORY
+from dochelper.github_releases import LOOKUP, repository_name
 from dochelper.history import releases
 from dochelper.updates import digest, metadata, validate_file
-
-REPO = "github.com/" + REPOSITORY
 
 
 def gh(*args, cwd=None, notes=None):
@@ -39,14 +37,14 @@ def gh(*args, cwd=None, notes=None):
     return result.stdout.decode("utf-8").strip()
 
 
-def api(path):
-    return json.loads(gh("api", "--hostname", "github.com", f"repos/{REPOSITORY}/{path}"))
+def api(repo, path):
+    return json.loads(gh("api", "--hostname", "github.com", f"repos/{repo}/{path}"))
 
 
-def find_release(tag):
+def find_release(repo, tag):
     page = 1
     while True:
-        items = api(f"releases?per_page=100&page={page}")
+        items = api(repo, f"releases?per_page=100&page={page}")
         for item in items:
             if item["tag_name"] == tag:
                 return item
@@ -92,19 +90,20 @@ def create_draft(folder, key):
         (work / "latest.sig").write_bytes(sig)
         files = {name: work / name for name in (exe.name, "latest.json", "latest.sig")}
 
-        print(f"Проверяю черновик {REPOSITORY} {tag}…")
-        item = find_release(tag)
+        repo = repository_name(json.loads(gh("api", "--hostname", "github.com", LOOKUP)))
+        print(f"Проверяю черновик {repo} {tag}…")
+        item = find_release(repo, tag)
         if item is None:
-            commit = api("git/ref/heads/main")["object"]["sha"]
+            commit = api(repo, "git/ref/heads/main")["object"]["sha"]
             flags = ["--prerelease"] if "b" in __version__ else []
-            gh("release", "create", tag, *files, "--repo", REPO, "--draft", "--target", commit,
+            gh("release", "create", tag, *files, "--repo", "github.com/" + repo, "--draft", "--target", commit,
                "--title", f"{NAME} {__version__}", "--notes-file", "-", *flags, notes=body, cwd=work)
-            item = find_release(tag)
+            item = find_release(repo, tag)
         else:
             missing = missing_files(item, tag, body, files)
             if missing:
-                gh("release", "upload", tag, *missing, "--repo", REPO, cwd=work)
-                item = find_release(tag)
+                gh("release", "upload", tag, *missing, "--repo", "github.com/" + repo, cwd=work)
+                item = find_release(repo, tag)
         if missing_files(item, tag, body, files):
             raise ValueError("В черновике не хватает файлов. Повторите подготовку черновика.")
         print("Черновик готов. Три вложения проверены. Выпуск не опубликован.")

@@ -1,4 +1,5 @@
 """Текст и координаты предпросмотра. Все операции с PDFium идут в одном задании."""
+from io import BytesIO
 from dataclasses import dataclass, field
 from difflib import SequenceMatcher
 import ctypes
@@ -7,6 +8,9 @@ from PySide6.QtCore import QBuffer, QIODevice, QRectF
 from PySide6.QtGui import QImage
 
 from dochelper.files import ReportError
+from .convert_text import text_to_word
+from .legacy_word import read_doc
+from .progress import report
 from .word_preview import W, word_pdf
 from .change_info import Info, STRUCTURE, STYLE, combine, properties
 
@@ -157,15 +161,20 @@ def page_words(text, converter, number):
         yield Word(match.group(), number, rect, aggregate(styles))
 
 
-def read_document(path):
+def read_document(path, stage="Чтение страниц"):
+    report(stage)
     import pypdfium2 as pdf
-    if path.suffix.lower() not in (".pdf", ".docx"):
-        raise ReportError("Поддерживаются PDF и DOCX. Старый файл DOC сохраните как DOCX.")
+    if path.suffix.lower() not in (".pdf", ".docx", ".doc"):
+        raise ReportError("Поддерживаются PDF, DOC и DOCX.")
     if path.stat().st_size > LIMIT:
         raise ReportError("Размер документа превышает 64 МБ.")
     result = Document([], [], [], [])
-    docx = path.suffix.lower() == ".docx"
-    if docx:
+    docx = path.suffix.lower() != ".pdf"
+    if path.suffix.lower() == ".doc":
+        copy = BytesIO()
+        text_to_word(read_doc(path), copy)
+        data, fragments, result.margins = word_pdf(copy)
+    elif docx:
         data, fragments, result.margins = word_pdf(path)
     else:
         data = path.read_bytes()
@@ -174,6 +183,7 @@ def read_document(path):
         if len(book) > 150:
             raise ReportError("Для сравнения выберите документ до 150 страниц.")
         for n in range(len(book)):
+            report(stage, n, len(book), "Страниц готово")
             page = book[n]
             width, height = page.get_size()
             if min(width,height) <= 0:
@@ -237,13 +247,14 @@ def compare_documents(first, second):
     docs = []
     for i, path in enumerate((first, second), 1):
         try:
-            docs.append(read_document(path))
+            docs.append(read_document(path, f"Чтение документа {i} из 2"))
         except ReportError as exc:
             raise ReportError(f"Документ {i}. {exc}") from exc
         except ImportError as exc:
             raise ReportError("Не установлен модуль просмотра PDF. Повторите установку Docami.") from exc
         except Exception as exc:
             raise ReportError(f"Документ {i}. Проверьте доступ, формат, целостность и защиту паролем.") from exc
+    report("Сопоставление текста и структуры…")
     a, b = ([w.text for w in doc.words] for doc in docs)
     if not a or not b:
         for doc in docs:
@@ -331,7 +342,9 @@ def location(area):
 
 
 def page_changes(first, second, mixed):
-    for n in range(max(len(first.pages), len(second.pages))):
+    count = max(len(first.pages), len(second.pages))
+    for n in range(count):
+        report("Сравнение страниц", n, count, "Проверено")
         indices = [min(n,len(d.pages)-1) for d in (first,second)]
         areas = tuple((i,QRectF(0,0,*doc.sizes[i])) for doc,i in zip((first,second),indices))
         def page_info(title, details, regions=areas, category=STRUCTURE, missing=None):

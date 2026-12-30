@@ -182,7 +182,7 @@ class Documents(unittest.TestCase):
             self.assertEqual(right.status.text(), "Подойдут Word или PDF")
             dialog.return_value = str(b), ""
             right.browse.click()
-            self.assertEqual(dialog.call_args.args[3], "Документы (*.docx *.pdf)")
+            self.assertEqual(dialog.call_args.args[3], "Документы (*.docx *.pdf *.doc)")
             self.assertTrue(page.start.isEnabled())
             dialog.return_value = "", ""
             left.browse.click()

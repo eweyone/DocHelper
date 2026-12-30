@@ -14,14 +14,19 @@ GRID_PAIRS = (EXCEL, TEXT, XML)
 PAIRS = ((".docx", ".docx"), (".pdf", ".pdf"), (".docx", ".pdf"), *GRID_PAIRS)
 
 
+def family(ext):
+    return ".docx" if ext == ".doc" else ext
+
+
 def pair_title(pair):
     return " и ".join(FORMATS[ext] for ext in pair)
 
 
 def file_icon(ext, size, enabled=True):
     """Формат читается по надписи даже без цвета."""
+    ext = family(ext)
     color = {".docx":"#285bc6", ".pdf":"#ca3544", ".xlsx":"#158057", ".txt":"#62728a",
-             ".png":"#7653b6", ".jpg":"#bb5330", ".jpeg":"#bb5330", ".csv":"#087a76", ".xml":"#9751aa"}[ext]
+             ".png":"#7653b6", ".jpg":"#bb5330", ".jpeg":"#bb5330", ".csv":"#087a76", ".xml":"#9751aa", ".zip":"#986525"}[ext]
     color = QColor(color if enabled else "#8995ab")
     image = QPixmap(size*2, size*2)
     image.setDevicePixelRatio(2)
@@ -120,8 +125,11 @@ class FileName(QLabel):
         layout.addWidget(self, 1)
 
     def set_name(self, path):
-        self.full_name = path.name if path else "Перетащите файл сюда"
         self.setToolTip(str(path) if path else "")
+        self.set_value(path.name if path else "Перетащите файл сюда")
+
+    def set_value(self, text):
+        self.full_name = text
         self.fit_text()
 
     def fit_text(self):
@@ -208,4 +216,4 @@ class DocumentDrop(Drop):
         else:
             prefix = "Подойдут " if len(options) > 1 else "Подойдёт только "
             self.status.setText(prefix + format_list(options))
-        self.strip.display([path.suffix.lower()] if path else options)
+        self.strip.display([family(path.suffix.lower())] if path else options)

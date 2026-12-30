@@ -9,7 +9,8 @@ if "--self-test" in sys.argv:
 
 from PySide6.QtWidgets import QApplication, QMessageBox
 from PySide6.QtCore import QLocale, QStandardPaths
-from dochelper import installer, __version__, PROFILE, NAME
+from dochelper.setup_view import start_installed
+from dochelper import windows_brand, installer, __version__, PROFILE, NAME
 from dochelper.updates import PUBLIC_KEY
 from dochelper.widgets import theme
 from dochelper.history import HistoryDialog, releases
@@ -18,6 +19,8 @@ from dochelper.document_menu import FORMATS
 
 
 def main():
+    if getattr(sys, "frozen", False) and "--self-test" not in sys.argv:
+        windows_brand.identify()
     app = QApplication(sys.argv)
     app.setApplicationName(PROFILE)
     app.setApplicationDisplayName(NAME)
@@ -39,6 +42,8 @@ def main():
         if lock is None:
             QMessageBox.information(None, NAME, "Программа уже открыта или обновляется.")
             return 0
+    elif getattr(sys, "frozen", False):
+        return start_installed(home)
     window = Window(data=Path.cwd() if smoke else None, restore=not smoke)
     if smoke:
         if len(PUBLIC_KEY.read_bytes()) != 32:
@@ -69,6 +74,13 @@ def main():
     window.show()
     if updated and installer.managed(home):
         (home / "updates" / sys.argv[2]).touch()
+    if installer.managed(home) and window.settings.value("windows/brand") != __version__:
+        try:
+            windows_brand.refresh(home / installer.NAME)
+        except (OSError, installer.UpdateError) as exc:
+            QMessageBox.warning(window, NAME, f"Не удалось обновить ярлык.\n{exc}")
+        else:
+            window.settings.setValue("windows/brand", __version__)
     return app.exec()
 
 

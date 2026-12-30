@@ -8,9 +8,9 @@ from urllib.request import build_opener, HTTPRedirectHandler, Request
 
 from . import NAME, __version__
 
-REPOSITORY = "eweyone/Docami"
-API = f"https://api.github.com/repos/{REPOSITORY}/releases"
-DOWNLOADS = f"https://github.com/{REPOSITORY}/releases/download/"
+REPOSITORY_ID = 1517774053
+LOOKUP = f"repositories/{REPOSITORY_ID}"
+API = "https://api.github.com/"
 MAX_RESPONSE = 2 * 1024**2
 
 
@@ -59,10 +59,20 @@ def read_url(url, limit):
     return data
 
 
+def repository_name(data):
+    """Имя разрешается заново перед каждой проверкой, владелец и ID закреплены."""
+    if isinstance(data, dict) and data.get("id") == REPOSITORY_ID:
+        name = data.get("full_name")
+        if isinstance(name, str) and re.fullmatch(r"eweyone/[a-zA-Z0-9._-]+", name) and name.split("/")[1] not in (".", ".."):
+            return name
+    raise UpdateError("GitHub вернул неверные данные репозитория Docami.")
+
+
 def latest(beta):
     """Бета-сборки также получают обычные выпуски. Черновики пропускаем."""
-    url = API + ("?per_page=20" if beta else "/latest")
     try:
+        repo = repository_name(json.loads(read_url(API + LOOKUP, MAX_RESPONSE)))
+        url = API + f"repos/{repo}/releases" + ("?per_page=20" if beta else "/latest")
         data = json.loads(read_url(url, MAX_RESPONSE))
         items = data if beta else [data]
         if not isinstance(items, list):
@@ -75,7 +85,7 @@ def latest(beta):
         tag = release["tag_name"]
         if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}", tag):
             raise ValueError
-        base = DOWNLOADS + tag + "/"
+        base = f"https://github.com/{repo}/releases/download/{tag}/"
         urls = {}
         for item in release["assets"]:
             name = item["name"]

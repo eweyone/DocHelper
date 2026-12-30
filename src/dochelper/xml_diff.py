@@ -6,6 +6,7 @@ from xml.parsers import expat
 
 from .change_info import CONTENT, MIXED, STRUCTURE, Info
 from .files import ReportError
+from .progress import report
 from .grid_diff import Cell, ParallelResult, SheetPair
 
 MAX_BYTES = 16 * 1024**2
@@ -86,7 +87,10 @@ def read_xml(path, signatures):
     parser.EndElementHandler = end
     parser.CharacterDataHandler = content
     try:
-        parser.Parse(raw, True)
+        for start_at in range(0, len(raw), 65536):
+            report("Чтение XML", start_at, len(raw), "МБ")
+            parser.Parse(raw[start_at:start_at+65536], False)
+        parser.Parse(b"", True)
     except expat.ExpatError as exc:
         raise ReportError(f"Некорректный XML в {path.name}. Строка {exc.lineno}, столбец {exc.offset+1}.") from exc
     except (LookupError, ValueError) as exc:
@@ -185,5 +189,6 @@ def compare_xml(first, second):
                             for p, group, k in zip(paths, names, (i, j))]
                 emit(pair, subpaths, depth+1, (i+1, j+1) if reordered else None)
 
+    report("Сравнение элементов и атрибутов…")
     emit(roots, ["/"+root.name for root in roots], 0)
     return ParallelResult([sheet], f"XML   ·   Отличий — {len(sheet.changes)}")

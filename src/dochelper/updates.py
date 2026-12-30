@@ -11,6 +11,7 @@ from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
 from . import ROOT, PROFILE, PRODUCT, NAME, __version__, windows_version
+from .progress import report
 from . import github_releases as github
 from .github_releases import UpdateError
 
@@ -153,15 +154,18 @@ def download(source, cache, release):
                   else (source / "releases" / release.filename).open("rb"))
         with opened as stream:
             left = release.size
+            report("Загрузка обновления", 0, release.size, "МБ")
             while left:
                 chunk = stream.read(min(left, 1024**2))
                 if not chunk:
                     raise UpdateError("Файл обновления скопирован не полностью.")
                 tmp.write(chunk)
                 left -= len(chunk)
+                report("Загрузка обновления", release.size-left, release.size, "МБ")
             if stream.read(1):
                 raise UpdateError("Неверный размер обновления.")
         tmp.close()
+        report("Проверка загруженного файла…")
         validate_file(Path(tmp.name), release)
         Path(tmp.name).replace(target)
 

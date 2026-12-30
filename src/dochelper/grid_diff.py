@@ -11,6 +11,7 @@ from dochelper.files import ReportError
 from dochelper.files import checked_paths
 from dochelper.files import address
 from dochelper.compare import Reader, compare_readers, show, MISSING
+from .progress import report
 from .change_info import Info, STYLE, STRUCTURE, MIXED, REVIEW, CONTENT, combine, properties
 from .excel_styles import Layout, Style, Styles, formatted
 
@@ -68,11 +69,16 @@ def workbook(path):
 def compare_sheets(first, second):
     readers = [workbook(path) for path in checked_paths([first, second])]
     try:
+        report("Сопоставление ячеек и формул…")
         result = compare_readers(*readers)
+        total = sum(len(r.book.sheets) for r in readers)
+        done = 0
         tabs = {}
         for side, reader in enumerate(readers):
             styles = Styles(reader.book)
             for name, sheet in reader.book.sheets.items():
+                report("Проверка оформления", done, total, "Обработано листов")
+                done += 1
                 pair = tabs.setdefault(name, SheetPair(name))
                 layout = pair.layouts[side]
                 layout.read(sheet, styles, position)
@@ -112,6 +118,7 @@ def compare_sheets(first, second):
                         category = REVIEW
                         details = "Различие не подтверждено. Проверьте результат в Excel.\n"+details
                 tabs[diff.sheet].changes[position(diff.left)] = Info(diff.kind, details, category)
+        report("Сравнение структуры листов…")
         for pair in tabs.values():
             if pair.missing is None:
                 compare_styles(pair)
@@ -181,11 +188,14 @@ def compare_lines(first, second):
     a, left = read_lines(first)
     b, right = read_lines(second)
     sheet = SheetPair("Текст", line_numbers=([], []))
+    report("Сопоставление строк…")
     matcher = SequenceMatcher(None, a, b, autojunk=max(len(a), len(b)) > 4000)
     for kind, i, j, k, l in matcher.get_opcodes():
         reflow = (kind != "equal" and j-i != l-k and
                   "".join("".join(a[i:j]).split()) == "".join("".join(b[k:l]).split()))
         for x, y in zip_longest(range(i, j), range(k, l)):
+            if x is not None and x % 256 == 0:
+                report("Выравнивание строк", x, len(a), "Строк исходника")
             pos = len(sheet.line_numbers[0]), 0
             for side, (number, lines) in enumerate(((x, a), (y, b))):
                 sheet.line_numbers[side].append(None if number is None else number + 1)
