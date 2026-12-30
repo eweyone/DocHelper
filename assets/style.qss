@@ -13,7 +13,7 @@ QFrame#panel, QFrame#card, QFrame#future {background:white;border:1px solid #e0e
 QFrame#card:hover {border-color:#8498ea;}
 QLabel#art {background:#e9edfc;border-top-left-radius:17px;border-top-right-radius:17px;}
 QLabel#ghostArt {background:#f7f8fb;border-top-left-radius:17px;border-top-right-radius:17px;}
-QFrame#drop {background:#f7f9ff;border:1px dashed #92a4e0;border-radius:12px;}
+QFrame#drop {background:#fafbff;border:1px dashed #91a5e0;border-radius:15px;}
 QFrame#drop[hovering="true"], QFrame#entry[hovering="true"] {background:#e6ecff;border:1px dashed #405bd0;}
 QFrame#entry {border-bottom:1px solid #ecf0f7;}
 QFrame#entry:hover {background:#f8faff;border-radius:8px;}
@@ -100,10 +100,23 @@ QDialog#history {background:#f4f6fb;}
 QLabel#historyTitle {font-size:23px;font-weight:650;}
 QLabel#currentRelease {color:#3151bf;background:#edf1ff;border-radius:9px;padding:4px 10px;font-size:12px;font-weight:600;}
 QLabel#change {color:#43516b;}
-QPushButton#documentChoice {padding:0;min-height:66px;border-radius:14px;background:white;border:1px solid #dfe4ed}
-QPushButton#documentChoice[hasCaption="true"] {min-height:94px}
-QPushButton#documentChoice:hover, QPushButton#documentChoice:focus {background:#f8faff;border-color:#8194e4}
-QPushButton#documentChoice:disabled {background:#f0f3f8;border-color:#e4e9f1}
-QPushButton#documentChoice QLabel:disabled {color:#748196}
+QPushButton#primary:disabled {background:#dfe5f6;color:#67789e;}
+QPushButton#clearComparison:disabled {color:#8d99b0;background:transparent;border-color:transparent;}
+QLabel#beforeTag, QLabel#afterTag {font-weight:600;font-size:13px;border-radius:7px;}
+QLabel#beforeTag {background:#ffecf0;color:#ac1c32;}
+QLabel#afterTag {background:#e1f6ed;color:#117651;}
+QLabel#dropHeading {font-size:16px;font-weight:600;}
+QLabel#dropName {font-size:21px;font-weight:600;}
+QLabel#dropStatus {font-size:15px;color:#637087;}
+QLabel#attachedStatus {color:#117651;font-size:15px;font-weight:600;}
+QLabel#formatName {font-weight:600;color:#586982;}
+QLabel#formatName[format="Word"] {color:#285bc6;}
+QLabel#formatName[format="PDF"] {color:#ca3544;}
+QLabel#formatName[format="Excel"] {color:#158057;}
+QLabel#formatName:disabled {color:#a7afbf;}
+QPushButton#browseFile {background:white;color:#405bd0;font-size:15px;font-weight:600;padding:10px 18px;border:1px solid #c3cef0;}
+QPushButton#browseFile:hover, QPushButton#browseFile:focus {background:#eef1fd;border-color:#405bd0;}
+QPushButton#removeFile {background:transparent;color:#637087;border:0;font-size:23px;padding:0;min-width:28px;min-height:26px;max-height:26px;}
+QPushButton#removeFile:hover, QPushButton#removeFile:focus {background:#ffeaee;color:#aa2037;}
 QFrame#drop[attached="true"] {background:white;border:1px solid #99b4ec}
 QFrame#drop[attached="true"][hovering="true"] {background:#e6ecff;border:1px dashed #405bd0}

@@ -14,7 +14,7 @@ from dochelper.updates import PUBLIC_KEY
 from dochelper.widgets import theme
 from dochelper.history import HistoryDialog, releases
 from dochelper.window import Window
-from dochelper.document_menu import PAIRS
+from dochelper.document_menu import FORMATS
 
 
 def main():
@@ -45,7 +45,9 @@ def main():
         history=HistoryDialog(window,releases())
         if history.grab().isNull() or window.windowTitle() != NAME:
             return 1
-        if hasattr(window, "reports") or not all(window.format_choices[p].isEnabled() for p in PAIRS):
+        page = window.document_comparison
+        if (hasattr(window, "reports") or len(page.drops) != 2 or page.start.isEnabled()
+                or any(drop.icons.keys() != FORMATS.keys() for drop in page.drops)):
             return 1
         import pypdfium2 as pdf
         with pdf.PdfDocument.new() as book:

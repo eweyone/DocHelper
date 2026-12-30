@@ -10,11 +10,12 @@ from PySide6.QtWidgets import (QComboBox, QFileDialog, QGraphicsScene,
 from .change_view import ChangeBar, ChangeCard, Toggle, description, tooltip
 from .change_info import BLUE, STRUCTURE
 from .document_diff import compare_documents
-from .document_menu import PAIRS, EXCEL, TEXT, FORMATS, file_icon, pair_title
+from .document_menu import EXCEL, TEXT, FORMATS, DocumentDrop, compatible, format_list, pair_title
 from .grid_diff import compare_sheets, compare_lines
 from .grid_view import ParallelView
+from .loading import ComparisonSkeleton, Skeleton
 from .pdf_copy import write_copy
-from dochelper.widgets import Drop, box, button, icon, label, row
+from dochelper.widgets import button, label, row
 
 
 class Preview(QGraphicsView):
@@ -173,49 +174,27 @@ class DocumentComparison:
         self.window = window
         self.paths = [None, None]
         self.views = []
-        self.names = []
         self.drops = []
-        self.prompts = []
-        self.attachments = []
-        self.pair = PAIRS[0]
         self.syncing = False
         self.canvas = layout.parentWidget()
         layout.setSpacing(6)
         heading = row(layout)
-        self.back = button(heading, "Форматы", lambda: window.go(1), "link", "back")
-        self.title = label(heading, pair_title(self.pair), "title", weight=1)
+        self.title = label(heading, "", "title", weight=1)
         self.export = button(heading, "PDF в Word", self.export_pdf, "link")
+        self.saving = Skeleton()
+        self.saving.setAccessibleName("Сохранение страниц PDF в Word")
+        heading.addWidget(self.saving)
         self.export.setToolTip("Сохранить страницы PDF как изображения в новом DOCX без подсветки. Текст внутри изображений не редактируется.")
-        button(heading, "Очистить", self.clear, "clearComparison")
+        self.reset = button(heading, "Очистить", self.clear, "clearComparison")
         self.start = button(heading, "Сравнить", self.run, "primary")
-        self.intro = label(layout, "Выберите две версии или перетащите сразу два файла.", "sub", True)
-        self.files = files = row(layout)
-        for side, title in enumerate(("Было", "Стало")):
-            drop = Drop()
+        self.start.setMinimumWidth(126)
+        self.intro = label(layout, "Перетащите файлы по одному или сразу оба.", "dropStatus")
+        self.intro.setContentsMargins(0, 0, 0, 18)
+        self.files = row(layout, 18)
+        for side in range(2):
+            drop = DocumentDrop(side, self)
             self.drops.append(drop)
-            files.addWidget(drop, 1)
-            drop.files.connect(lambda paths, i=side: self.pick(i, paths))
-            body = box(drop, pad=12, gap=6)
-            prompt = box(gap=8)
-            body.addLayout(prompt)
-            self.prompts.append(prompt)
-            prompt.addStretch()
-            art = label(prompt, "")
-            art.setAlignment(Qt.AlignCenter)
-            title_text = ("Исходный документ", "Новая версия")[side]
-            label(prompt, title_text, "heading").setAlignment(Qt.AlignCenter)
-            status = label(prompt, "", "sub")
-            status.setAlignment(Qt.AlignCenter)
-            prompt.addStretch()
-            line = row(body, 6)
-            small = label(line, "")
-            self.attachments.append((art,status,small))
-            tag = label(line, title, "strong")
-            tag.setStyleSheet("color:" + ("#117651" if side else "#ac1c32"))
-            name = label(line, "", "sub", weight=1)
-            name.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
-            self.names.append(name)
-            button(line, "Обзор…", lambda i=side: self.browse(i), "link", "folder")
+            self.files.addWidget(drop, 1)
         self.tools = tools = row(layout, 6)
         self.prev = button(tools, "↑", lambda: self.step(-1))
         self.prev.setToolTip("Предыдущее отличие  ·  Shift+F3")
@@ -251,6 +230,7 @@ class DocumentComparison:
             self.views.append(view)
             view.verticalScrollBar().valueChanged.connect(lambda value, i=side: self.scroll(i))
         self.parallel = ParallelView(self, layout, panes)
+        self.loading = ComparisonSkeleton(self)
         for keys, delta in (("F3",1), ("Shift+F3",-1), ("Return",1), ("Shift+Return",-1),
                             ("Enter",1), ("Shift+Enter",-1), ("Ctrl+F",1)):
             shortcut = QShortcut(QKeySequence(keys), self.canvas)
@@ -258,42 +238,20 @@ class DocumentComparison:
             shortcut.activated.connect(lambda d=delta: self.step(d))
         self.clear()
 
-    def select_pair(self, pair):
-        if pair != self.pair:
-            self.pair = pair
-            self.title.setText(pair_title(pair))
-            self.clear()
+    @property
+    def pair(self):
+        return tuple(path.suffix.lower() for path in self.paths if path)
 
     def expected(self, side):
-        options = list(self.pair)
         other = self.paths[1-side]
-        if other:
-            options.remove(other.suffix.lower())
-        return list(dict.fromkeys(options))
+        return compatible(other.suffix.lower() if other else None)
 
-    def update_files(self):
-        for side, path in enumerate(self.paths):
-            art, status, small = self.attachments[side]
-            drop = self.drops[side]
-            drop.setProperty("attached", bool(path))
-            drop.highlight(False)
-            if path:
-                ext = path.suffix.lower()
-                art.setPixmap(file_icon(ext, 74))
-                small.setPixmap(file_icon(ext, 26))
-                status.setText("Файл прикреплён")
-                status.setStyleSheet("color:#117651;font-weight:600")
-            else:
-                art.setPixmap(icon("doc", "#405bd0", 52).pixmap(52,52))
-                small.clear()
-                status.setText(" или ".join(ext[1:].upper() for ext in self.expected(side)))
-                status.setStyleSheet("")
-            self.names[side].setText(path.name if path else "Перетащите файл")
-            self.names[side].setToolTip(str(path) if path else "")
+    def remove(self, side):
+        self.paths[side] = None
+        self.invalidate()
 
     def clear(self):
         self.paths = [None, None]
-        self.update_files()
         self.invalidate()
 
     def invalidate(self):
@@ -303,7 +261,9 @@ class DocumentComparison:
         self.show_results(False)
         self.changes = []
         self.index = -1
+        self.reset.setEnabled(any(self.paths))
         self.start.setEnabled(all(self.paths))
+        self.hint.setVisible(all(self.paths))
         self.prev.setEnabled(False)
         self.next.setEnabled(False)
         self.counter.setText("0 из 0")
@@ -327,19 +287,19 @@ class DocumentComparison:
             view.clear()
 
     def show_results(self, ready):
+        layout = self.canvas.layout()
+        pad = 18 if ready else 28
+        layout.setContentsMargins(pad, pad, pad, pad)
+        self.files.setSpacing(12 if ready else 18)
+        self.title.setText(pair_title(self.pair) if ready else "Сравнение документов")
         self.export.setVisible(ready and len(set(self.pair)) == 2)
         self.bar.setVisible(ready)
         self.intro.setVisible(not ready)
         for i in range(self.tools.count()):
             self.tools.itemAt(i).widget().setVisible(ready)
-        for side, (prompt, view) in enumerate(zip(self.prompts, self.views)):
-            self.attachments[side][2].setVisible(ready)
-            view.setVisible(ready and self.pair not in (EXCEL, TEXT))
-            for i in range(prompt.count()):
-                widget = prompt.itemAt(i).widget()
-                if widget:
-                    widget.setVisible(not ready)
-        layout = self.canvas.layout()
+        for side, drop in enumerate(self.drops):
+            drop.display(self.paths[side], self.expected(side), ready)
+            self.views[side].setVisible(ready and self.pair not in (EXCEL, TEXT))
         layout.setStretchFactor(self.files, int(not ready))
         layout.setStretchFactor(self.panes, int(ready))
 
@@ -350,8 +310,21 @@ class DocumentComparison:
                                                "Word (*.docx)",options=QFileDialog.DontConfirmOverwrite)
         if path:
             doc = self.views[side].document
-            self.window.run("Сохраняю страницы без подсветки…", lambda: write_copy(doc,Path(path)),
-                            lambda target: self.hint.setText("Сохранены изображения страниц · " + target.name))
+            hint = self.hint.text()
+            self.hint.setText("Сохраняю страницы без подсветки…")
+            self.saving.setFixedSize(self.export.size())
+            self.export.hide()
+            self.saving.show()
+
+            def finish(failed):
+                self.saving.hide()
+                self.export.show()
+                if failed:
+                    self.hint.setText(hint)
+
+            self.window.run(lambda: write_copy(doc, Path(path)),
+                            lambda target: self.hint.setText("Сохранены изображения страниц · " + target.name),
+                            finish)
 
     def browse(self, i):
         kinds = " ".join("*"+ext for ext in self.expected(i))
@@ -361,36 +334,50 @@ class DocumentComparison:
             self.pick(i, [Path(path)])
 
     def pick(self, i, paths):
-        if len(paths) == 2:
-            slots = [0,1]
-        elif len(paths) == 1:
-            slots = [i]
-        else:
+        if len(paths) not in (1, 2):
             return self.window.error("Выберите один или два документа.")
         if any(p.suffix.lower() not in FORMATS or not p.is_file() for p in paths):
             return self.window.error("Проверьте файлы. Поддерживаются PDF, DOCX, XLSX и TXT. Старый DOC или XLS сначала сохраните в новом формате.")
         if len(paths) == 2:
-            valid = sorted(p.suffix.lower() for p in paths) == sorted(self.pair)
+            other, added = paths
         else:
-            valid = paths[0].suffix.lower() in self.expected(i)
-        if not valid:
-            return self.window.error(f"Выбрана пара «{pair_title(self.pair)}». Проверьте форматы файлов.")
-        for slot, path in zip(slots, paths):
-            self.paths[slot] = path
-        self.update_files()
+            other, added = self.paths[1-i], paths[0]
+        if other:
+            ext = other.suffix.lower()
+            options = compatible(ext)
+            if added.suffix.lower() not in options:
+                return self.window.error(f"С файлом {FORMATS[ext]} можно сравнить {format_list(options)}.")
+        if len(paths) == 2:
+            self.paths = list(paths)
+        else:
+            self.paths[i] = added
         self.invalidate()
 
     def run(self):
+        if self.window.job or not all(self.paths):
+            return
         self.invalidate()
-        if all(self.paths):
-            a, b = self.paths
-            if self.pair in (EXCEL, TEXT):
-                compare, message = ((compare_sheets, "Сопоставляю листы и ячейки…") if self.pair == EXCEL
-                                    else (compare_lines, "Сравниваю и выравниваю строки…"))
-                self.window.run(message, lambda: compare(a, b), self.grid_ready)
-                return
-            self.window.run("Сравниваю текст и готовлю страницы…",
-                            lambda: compare_documents(a,b), self.ready)
+        a, b = self.paths
+        if self.pair == EXCEL:
+            compare, message = compare_sheets, "Сопоставляю листы и ячейки…"
+        elif self.pair == TEXT:
+            compare, message = compare_lines, "Сравниваю и выравниваю строки…"
+        else:
+            compare, message = compare_documents, "Сравниваю текст и готовлю страницы…"
+        self.show_results(True)
+        self.bar.counts(())
+        self.hint.setText(message)
+        for detail, view in zip(self.details, self.views):
+            detail.show()
+            view.show()
+        self.loading.begin(message)
+        done = self.grid_ready if self.pair in (EXCEL, TEXT) else self.ready
+        self.window.run(lambda: compare(a, b), done, self.finish_loading)
+
+    def finish_loading(self, failed):
+        self.loading.hide()
+        if failed:
+            self.invalidate()
 
     def grid_ready(self, result):
         self.show_results(True)

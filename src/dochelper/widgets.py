@@ -1,7 +1,7 @@
 """Небольшие элементы интерфейса и общая палитра."""
 from pathlib import Path
-from PySide6.QtCore import Qt, Signal, QSize, QByteArray, QDate, QTimer, QElapsedTimer
-from PySide6.QtGui import QIcon, QLinearGradient, QColor
+from PySide6.QtCore import Qt, Signal, QSize, QByteArray
+from PySide6.QtGui import QIcon
 from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtGui import QPainter, QPixmap
 from PySide6.QtWidgets import (QApplication, QFrame, QHBoxLayout, QLabel, QPushButton,
@@ -79,53 +79,6 @@ def button(layout, text, action, kind="", image=None, weight=0):
     b.clicked.connect(lambda: action())
     layout.addWidget(b, weight)
     return b
-
-
-class Skeleton(QFrame):
-    """Макет строк. Блик работает только во время видимой загрузки."""
-    def __init__(self, error=False):
-        super().__init__()
-        self.error = error
-        self.setFixedHeight(64 if error else 220)
-        self.clock = QElapsedTimer()
-        self.timer = QTimer(self, interval=33)
-        self.timer.timeout.connect(self.update)
-        self.setAccessibleName("Ошибка" if error else "Загрузка")
-
-    def showEvent(self, event):
-        if not self.error:
-            self.clock.start()
-            self.timer.start()
-        super().showEvent(event)
-
-    def hideEvent(self, event):
-        self.timer.stop()
-        super().hideEvent(event)
-
-    def paintEvent(self, event):
-        with QPainter(self) as p:
-            p.setRenderHint(QPainter.Antialiasing)
-            p.setPen(Qt.NoPen)
-            if self.error:
-                p.setBrush(QColor("#fbe1e3"))
-            else:
-                start = (self.clock.elapsed() % 1600 / 1600) * (self.width()+360) - 330
-                brush = QLinearGradient(start, 0, start+290, 40)
-                for pos, color in ((0,"#e3e9f8"),(.5,"#f8faff"),(1,"#e3e9f8")):
-                    brush.setColorAt(pos, QColor(color))
-                p.setBrush(brush)
-            for i, width in enumerate((.77,) if self.error else (.78,.54,.88,.67)):
-                y = 10 + i * 55
-                p.drawRoundedRect(0,y,38,38,10,10)
-                p.drawRoundedRect(54,y+3,int((self.width()-60)*width),12,6,6)
-                p.drawRoundedRect(54,y+24,int((self.width()-60)*width*.65),9,4,4)
-            if self.error:
-                p.setPen(QColor("#b32942"))
-                font = p.font()
-                font.setBold(True)
-                font.setPixelSize(22)
-                p.setFont(font)
-                p.drawText(0,10,38,38,Qt.AlignCenter,"!")
 
 
 class Drop(QFrame):

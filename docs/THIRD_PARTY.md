@@ -4,6 +4,8 @@
 
 Для загрузки обновлений с GitHub Releases используются модули urllib и ssl из стандартной библиотеки Python.
 
+Значки форматов и скелетоны экранов загрузки рисует DocHelper средствами Qt (QPainter, QLinearGradient и QTimer). Внешние наборы значков и дополнительные библиотеки для анимации не используются.
+
 Для создания черновика выпуска издатель использует [GitHub CLI](https://github.com/cli/cli) (MIT). Утилита устанавливается отдельно и не входит в EXE.
 
 - Python 3.13.14, Python Software Foundation, PSF License. https://docs.python.org/3/license.html

@@ -147,8 +147,6 @@ class Formatting(unittest.TestCase):
         w = Window(self.root,restore=False)
         self.addCleanup(w.close)
         w.documents.click()
-        w.compare_nav.click()
-        w.format_choices[(".docx",".pdf")].click()
         page = w.document_comparison
         page.pick(0,[self.a,self.q])
         page.ready((docs,changes))
@@ -221,11 +219,11 @@ class Formatting(unittest.TestCase):
         w.resize(900,590)
         w.show()
         w.documents.click()
-        w.compare_nav.click()
         for pair,files in zip(PAIRS,[(self.a,self.b),(self.p,self.q),(self.a,self.q),(x,y),(a,b)]):
-            w.format_choices[pair].click()
             page = w.document_comparison
             page.pick(0,list(files))
+            self.assertEqual(page.pair, pair)
+            self.assertTrue(page.start.isEnabled())
             page.start.click()
             wait(w)
             QApplication.processEvents()
@@ -290,4 +288,8 @@ class Formatting(unittest.TestCase):
                 self.assertEqual(len(page.changes),1)
                 page.bar.filters[CONTENT].click()
                 self.assertEqual(len(page.changes),2)
-            page.back.click()
+            page.drops[1].remove.click()
+            self.assertEqual(page.paths, [files[0], None])
+            self.assertFalse(page.start.isEnabled())
+            self.assertIsNone(page.parallel.result)
+            self.assertFalse(page.bar.isVisible())

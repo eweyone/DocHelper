@@ -14,7 +14,7 @@ from .files import ReportError
 from .history import HistoryDialog, releases
 from .update_view import Updates
 from .inspection import journal
-from .widgets import Skeleton, box, row, button, label, panel
+from .widgets import box, row, button, label
 
 
 class Job(QThread):
@@ -68,19 +68,8 @@ class BaseWindow(QMainWindow):
         self.version_button = button(links, "Версия " + __version__ + "   ›", self.show_history, "version")
         self.version_button.setToolTip("История изменений")
         self.version_button.setAccessibleName("История изменений. Версия " + __version__)
-        self.content = QStackedWidget()
-        layout.addWidget(self.content, 1)
         self.pages = QStackedWidget()
-        self.content.addWidget(self.pages)
-        self.loading = QWidget()
-        self.content.addWidget(self.loading)
-        loading = box(self.loading, pad=35)
-        loading.addStretch()
-        card = panel(loading, pad=26)
-        self.activity = label(card, "", "heading", True)
-        self.skeleton = Skeleton()
-        card.addWidget(self.skeleton)
-        loading.addStretch()
+        layout.addWidget(self.pages, 1)
         self.create_pages()
         self.go(0)
         if restore:
@@ -125,13 +114,12 @@ class BaseWindow(QMainWindow):
         self.pages.setCurrentIndex(index)
         self.pages.currentWidget().verticalScrollBar().setValue(0)
 
-    def run(self, text, work, done):
+    def run(self, work, done, finish):
         if self.job:
             return
         self.job = Job(work)
         self.on_done = done
-        self.activity.setText(text)
-        self.content.setCurrentWidget(self.loading)
+        self.on_finish = finish
         self.pages.setEnabled(False)
         for item in self.navigation:
             item.setEnabled(False)
@@ -141,7 +129,7 @@ class BaseWindow(QMainWindow):
 
     def finished(self):
         job, self.job = self.job, None
-        self.content.setCurrentWidget(self.pages)
+        self.on_finish(bool(job.error))
         self.pages.setEnabled(True)
         for item in self.navigation:
             item.setEnabled(True)
@@ -179,7 +167,6 @@ class BaseWindow(QMainWindow):
         message.setWindowTitle(self.name + " · Ошибка")
         message.setMinimumWidth(460)
         layout = box(message,pad=22)
-        layout.addWidget(Skeleton(error=True))
         label(layout,reason,"errorTitle",True)
         details = QPlainTextEdit()
         details.setReadOnly(True)

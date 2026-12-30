@@ -9,6 +9,7 @@ from PySide6.QtCore import QObject, QStandardPaths, Qt, QTimer, Signal
 from PySide6.QtWidgets import QCheckBox, QDialog, QMessageBox, QPlainTextEdit, QWidget
 
 from . import NAME, __version__, installer, updates
+from .loading import Skeleton
 from .widgets import box, row, label, button, panel
 
 
@@ -272,6 +273,9 @@ class UpdateDialog(QDialog):
         self.notes.setReadOnly(True)
         self.notes.setMinimumHeight(85)
         card.addWidget(self.notes)
+        self.pending_notes = Skeleton(notes=True)
+        self.pending_notes.setFixedHeight(85)
+        card.addWidget(self.pending_notes)
         if control.installed and control.source is not None:
             self.last = label(card, "", "sub", True)
             for name, caption in (("auto", "Проверять наличие обновлений при запуске и каждый час"),
@@ -287,6 +291,9 @@ class UpdateDialog(QDialog):
         actions.addStretch()
         self.close_btn = button(actions, "Закрыть", self.defer)
         self.action = button(actions, "", self.perform, "primary")
+        self.pending_action = Skeleton()
+        self.pending_action.setFixedSize(145, 41)
+        actions.addWidget(self.pending_action)
         self.action.setAutoDefault(False)
         self.close_btn.setDefault(True)
         control.changed.connect(self.refresh)
@@ -298,7 +305,10 @@ class UpdateDialog(QDialog):
         self.status.setText(c.status)
         self.check.setVisible(c.installed and c.source is not None)
         self.check.setEnabled(not c.busy)
-        self.notes.setVisible(bool(release))
+        checking = c.busy and not c.downloading
+        self.pending_notes.setVisible(checking)
+        self.pending_action.setVisible(c.busy)
+        self.notes.setVisible(bool(release) and not checking)
         self.close_btn.setText("Позже" if release else "Закрыть")
         if not c.installed:
             self.title.setText("Установка на этот компьютер")
@@ -311,7 +321,7 @@ class UpdateDialog(QDialog):
             return
         last = c.settings.value("updates/last", "ещё не выполнялась")
         self.last.setText(f"Последняя успешная проверка — {last}")
-        self.action.setVisible(bool(release))
+        self.action.setVisible(bool(release) and not c.busy)
         self.action.setEnabled(not c.busy and not c.window.job)
         self.title.setText("Обновления")
         if release:
