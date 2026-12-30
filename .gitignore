@@ -1,0 +1,45 @@
+# В Git попадают только перечисленные ниже файлы.
+*
+
+# Файлы проекта и сценарии сборки
+!/.gitignore
+!/CHANGELOG.md
+!/README.md
+!/build.bat
+!/build_windows.py
+!/publisher.py
+!/release_draft.py
+!/setup_keys.bat
+!/prepare_update.bat
+!/rollback.bat
+!/backup_key.bat
+!/install.bat
+!/requirements.txt
+!/run.bat
+!/test.bat
+
+# Код и тесты. Новые пакеты добавлять сюда после проверки их содержимого.
+!/src/
+!/src/main.py
+!/src/dochelper/
+!/src/dochelper/*.py
+!/assets/
+!/assets/app.ico
+!/assets/*.svg
+!/assets/style.qss
+!/tests/
+!/tests/*.py
+
+# Сведения о компонентах входят в сборку.
+!/docs/
+!/docs/THIRD_PARTY.md
+
+# Локальные настройки и временные копии даже в каталогах исходников
+.*
+!/.gitignore
+!/.gitattributes
+~$*
+*.local.py
+secrets.py
+credentials.py
+settings_local.py

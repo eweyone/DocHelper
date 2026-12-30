@@ -1,0 +1,15 @@
+# Компоненты DocHelper
+
+В сборке для Windows x64 используются неизменённые библиотеки из пакетов PyPI. При запуске PyInstaller извлекает динамические библиотеки Qt во временную папку.
+
+Для загрузки обновлений с GitHub Releases используются модули urllib и ssl из стандартной библиотеки Python.
+
+Для создания черновика выпуска издатель использует [GitHub CLI](https://github.com/cli/cli) (MIT). Утилита устанавливается отдельно и не входит в EXE.
+
+- Python 3.13.14, Python Software Foundation, PSF License. https://docs.python.org/3/license.html
+- cryptography 51.0.1 (Apache-2.0 или BSD-3-Clause), OpenSSL, cffi 2.1.1 и pycparser 3.12. Лицензии Python-пакетов в licenses внутри сборки.
+- Qt 6.12.1, PySide6 Essentials и Shiboken6 6.12.1, The Qt Company и участники проекта. LGPL v3. https://www.gnu.org/licenses/lgpl-3.0.html и https://www.gnu.org/licenses/gpl-3.0.html
+- Исходные тексты Qt и Qt for Python доступны на https://download.qt.io/official_releases/qt/ и https://code.qt.io/cgit/pyside/pyside-setup.git/
+- PyInstaller 6.22.3, PyInstaller Development Team, GPL с исключением для загрузчика. https://pyinstaller.org/en/stable/license.html
+- pypdfium2 5.16.1, BSD-3-Clause или Apache-2.0, и PDFium 161.0.8216.0. Тексты лицензий поставляются в каталоге licenses/pypdfium2 внутри сборки.
+

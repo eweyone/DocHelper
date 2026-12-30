@@ -1,0 +1,69 @@
+"""Точка входа Windows и проверки упакованного приложения."""
+import sys
+import os
+import re
+from pathlib import Path
+
+if "--self-test" in sys.argv:
+    os.environ["QT_QPA_PLATFORM"]="offscreen"
+
+from PySide6.QtWidgets import QApplication, QMessageBox
+from PySide6.QtCore import QLocale, QStandardPaths
+from dochelper import installer, __version__, PROFILE, NAME
+from dochelper.updates import PUBLIC_KEY
+from dochelper.widgets import theme
+from dochelper.history import HistoryDialog, releases
+from dochelper.window import Window
+from dochelper.document_menu import PAIRS
+
+
+def main():
+    app = QApplication(sys.argv)
+    app.setApplicationName(PROFILE)
+    app.setStyle("Fusion")
+    QLocale.setDefault(QLocale(QLocale.Russian, QLocale.Russia))
+    app.setStyleSheet(theme())
+    smoke = "--self-test" in sys.argv
+    home = Path(QStandardPaths.writableLocation(QStandardPaths.AppLocalDataLocation))
+    if not smoke and "--apply-update" in sys.argv:
+        return installer.helper(home, __version__, sys.argv[-1] == "restart")
+    updated = (len(sys.argv) == 3 and sys.argv[1] == "--updated"
+               and re.fullmatch("[0-9a-f]{32}", sys.argv[2]))
+    if smoke:
+        lock = installer.instance_lock(Path.cwd())
+        if lock is None:
+            return 1
+    elif installer.managed(home):
+        lock = installer.instance_lock(home, updated)
+        if lock is None:
+            QMessageBox.information(None, NAME, "Программа уже открыта или обновляется.")
+            return 0
+    window = Window(data=Path.cwd() if smoke else None, restore=not smoke)
+    if smoke:
+        if len(PUBLIC_KEY.read_bytes()) != 32:
+            return 1
+        history=HistoryDialog(window,releases())
+        if history.grab().isNull() or window.windowTitle() != NAME:
+            return 1
+        if hasattr(window, "reports") or not all(window.format_choices[p].isEnabled() for p in PAIRS):
+            return 1
+        import pypdfium2 as pdf
+        with pdf.PdfDocument.new() as book:
+            book.new_page(200, 200).close()
+        history.close()
+        for index in range(window.pages.count()):
+            window.go(index)
+            if window.grab().isNull():
+                return 1
+        window.close()
+        return 0
+    size=app.primaryScreen().availableGeometry()
+    window.resize(min(1150,size.width()-26),min(800,size.height()-60))
+    window.show()
+    if updated and installer.managed(home):
+        (home / "updates" / sys.argv[2]).touch()
+    return app.exec()
+
+
+if __name__=="__main__":
+    sys.exit(main())
