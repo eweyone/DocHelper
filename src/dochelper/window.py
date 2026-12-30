@@ -3,9 +3,9 @@ from PySide6.QtCore import Qt
 from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import QStackedWidget
 
-from . import ASSETS
+from . import ASSETS, NAME
 from .appearance import Appearance
-from .conversion_view import Conversion
+from .conversion_view import Conversion, beta_badge
 from .document_view import DocumentComparison
 from .shell import BaseWindow
 from .update_view import UpdatePage
@@ -13,7 +13,7 @@ from .widgets import box, button, icon, label, row
 
 
 class Window(BaseWindow):
-    name = "DocHelper"
+    name = NAME
     stages = ("Главная", "Сравнение", "Конвертация", "Настройки")
     sections = (0, 2, 3, 4)
 
@@ -28,6 +28,10 @@ class Window(BaseWindow):
         self.caret.setAttribute(Qt.WA_TransparentForMouseEvents)
         self.compare_link = button(links, "  Сравнение", lambda: self.go(1), "nav", "compare")
         self.convert_link = button(links, "  Конвертация", lambda: self.go(2), "nav", "convert")
+        line = box(self.convert_link, horizontal=True, gap=0)
+        line.setContentsMargins(0, 0, 7, 0)
+        line.addStretch()
+        beta_badge(line, self.convert_link)
         for item in (self.compare_link, self.convert_link):
             item.setProperty("nested", True)
         self.expand()
@@ -80,7 +84,10 @@ class Window(BaseWindow):
             art.setAlignment(Qt.AlignCenter)
             head = row(content)
             head.setContentsMargins(20, 17, 18, 0)
-            label(head, title, "heading", weight=1)
+            label(head, title, "heading")
+            if key == "convert":
+                beta_badge(head, tile)
+            head.addStretch()
             label(head, "", "arrow").setPixmap(icon("arrow").pixmap(20, 20))
             text = label(content, caption, "sub", True)
             text.setContentsMargins(20, 9, 18, 15)

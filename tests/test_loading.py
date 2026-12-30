@@ -106,6 +106,32 @@ class LoadingTests(unittest.TestCase):
             self.assertEqual(p.hint.text(), hint)
             self.assertTrue(p.export.isVisible())
 
+    def test_xml_comparison(self):
+        p = self.page
+        files = [self.root/"Каталог.xml", self.root/"Новая редакция.xml"]
+        for file, price, count in zip(files, (120, 150), (4, 6)):
+            file.write_text(f'<Каталог>\n  <Товар код="101">\n    <Название>Блокнот</Название>\n'
+                            f'    <Цена>{price}</Цена>\n    <Количество>{count}</Количество>\n'
+                            '  </Товар>\n</Каталог>', encoding="utf-8")
+        p.pick(0, files)
+        self.during_job(p.start, "xml", p.loading)
+        self.assertFalse(self.errors)
+        self.assertEqual(len(p.changes), 2)
+        self.assertIn("/Каталог/Товар/Цена", p.kind.toolTip())
+        self.capture(self.window, "xml", ready=True)
+        other = self.root/"Текст.txt"
+        other.touch()
+        p.pick(0, [other])
+        self.assertTrue(self.errors.pop())
+        self.assertEqual(p.paths, files)
+        self.assertEqual(len(p.changes), 2)
+        files[1].write_bytes(b"<broken>")
+        p.pick(0, files)
+        self.during_job(p.start, "xml-error", p.loading)
+        self.assertIn("XML", self.errors.pop())
+        self.assertTrue(p.start.isEnabled())
+        self.assertFalse(p.bar.isVisible())
+
     def test_failed_comparison(self):
         p = self.page
         path = self.root/"Повреждённый.pdf"

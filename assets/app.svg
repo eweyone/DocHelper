@@ -1,1 +1,31 @@
-<svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke-linecap="round" stroke-linejoin="round" class="logo" viewBox="0 0 28 28" aria-hidden="true"><rect width="28" height="28" fill="#405bd0" rx="7"/><path d="M7 7h14M7 12h6M7 17h3" stroke="white" stroke-width="2.1"/><path d="M14 21v-4m4 4v-7m4 7V11" stroke="white" stroke-width="2.1"/></svg>
+<svg xmlns="http://www.w3.org/2000/svg" width="300" height="300" viewBox="179 113 300 300">
+  <title>Docami</title>
+  <defs>
+    <linearGradient id="tail" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop stop-color="#df3442"/><stop offset="1" stop-color="#b8113e"/>
+    </linearGradient>
+    <linearGradient id="paper" x1="0%" y1="0%" x2="20%" y2="100%">
+      <stop stop-color="#ffe394"/><stop offset="1" stop-color="#ffb452"/>
+    </linearGradient>
+    <linearGradient id="wing" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop stop-color="#ffc84e"/><stop offset="1" stop-color="#ff7c2d"/>
+    </linearGradient>
+    <linearGradient id="fold" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop stop-color="#ff932c"/><stop offset="1" stop-color="#ff4728"/>
+    </linearGradient>
+    <linearGradient id="front" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop stop-color="#ff742a"/><stop offset="1" stop-color="#ef3545"/>
+    </linearGradient>
+  </defs>
+  <path fill="url(#tail)" d="M253 327 347 309 208.5 397Z"/>
+  <path fill="url(#fold)" d="M278 203 284 140Q286 122 299 135L368 205 342 241Z"/>
+  <path fill="#f65a37" d="M289 130 282 187 312 192Z"/>
+  <path fill="url(#paper)" d="M263 285 185 180Q174 160 193 163L350 191 342 235 311 275Z"/>
+  <path fill="url(#wing)" d="M184 178 322 262 263 285Z"/>
+  <path fill="#ba401b" d="M227 191 303 205C311 206 314 220 304 218L228 203C220 202 219 189 227 191ZM250 222 288 229C296 230 299 244 290 242L251 235C243 234 241 220 250 222Z"/>
+  <path fill="url(#fold)" d="M184 329 287 271 306 273 252 329Z"/>
+  <path fill="url(#tail)" d="M435 197 442 163 477 192Z"/>
+  <path fill="url(#front)" d="M248 331 436 196 389 293Q385 302 372 304Z"/>
+  <path fill="#ff6d2d" d="M248 331 436 196 382 270Z"/>
+  <path fill="url(#wing)" d="M248 331 398 171Q405 163 417 163H442L435 197Z"/>
+</svg>

@@ -10,9 +10,10 @@ from PySide6.QtWidgets import (QComboBox, QFileDialog, QGraphicsScene,
 from .change_view import ChangeBar, ChangeCard, Toggle, description, tooltip
 from .change_info import BLUE, STRUCTURE
 from .document_diff import compare_documents
-from .document_menu import EXCEL, TEXT, FORMATS, DocumentDrop, compatible, format_list, pair_title
+from .document_menu import EXCEL, TEXT, XML, GRID_PAIRS, FORMATS, DocumentDrop, compatible, format_list, pair_title
 from .grid_diff import compare_sheets, compare_lines
 from .grid_view import ParallelView
+from .xml_diff import compare_xml
 from .loading import ComparisonSkeleton, Skeleton
 from .pdf_copy import write_copy
 from dochelper.widgets import button, label, row
@@ -274,6 +275,8 @@ class DocumentComparison:
             note = "Листы сопоставляются по имени. Проверяются данные, формулы, стили и структура листа."
         if self.pair == TEXT:
             note = "Сравнение по строкам с учётом пробелов и регистра. UTF-8, UTF-16 с BOM или Windows-1251."
+        if self.pair == XML:
+            note = "Сравниваются элементы, атрибуты и текст. Отступы между элементами игнорируются."
         if ".docx" in self.pair:
             note += " DOCX показан упрощённо."
         if ".pdf" in self.pair:
@@ -299,7 +302,7 @@ class DocumentComparison:
             self.tools.itemAt(i).widget().setVisible(ready)
         for side, drop in enumerate(self.drops):
             drop.display(self.paths[side], self.expected(side), ready)
-            self.views[side].setVisible(ready and self.pair not in (EXCEL, TEXT))
+            self.views[side].setVisible(ready and self.pair not in GRID_PAIRS)
         layout.setStretchFactor(self.files, int(not ready))
         layout.setStretchFactor(self.panes, int(ready))
 
@@ -337,7 +340,7 @@ class DocumentComparison:
         if len(paths) not in (1, 2):
             return self.window.error("Выберите один или два документа.")
         if any(p.suffix.lower() not in FORMATS or not p.is_file() for p in paths):
-            return self.window.error("Проверьте файлы. Поддерживаются PDF, DOCX, XLSX и TXT. Старый DOC или XLS сначала сохраните в новом формате.")
+            return self.window.error("Проверьте файлы. Поддерживаются PDF, DOCX, XLSX, TXT и XML. Старый DOC или XLS сначала сохраните в новом формате.")
         if len(paths) == 2:
             other, added = paths
         else:
@@ -360,6 +363,8 @@ class DocumentComparison:
         a, b = self.paths
         if self.pair == EXCEL:
             compare, message = compare_sheets, "Сопоставляю листы и ячейки…"
+        elif self.pair == XML:
+            compare, message = compare_xml, "Сопоставляю элементы и атрибуты XML…"
         elif self.pair == TEXT:
             compare, message = compare_lines, "Сравниваю и выравниваю строки…"
         else:
@@ -371,7 +376,7 @@ class DocumentComparison:
             detail.show()
             view.show()
         self.loading.begin(message)
-        done = self.grid_ready if self.pair in (EXCEL, TEXT) else self.ready
+        done = self.grid_ready if self.pair in GRID_PAIRS else self.ready
         self.window.run(lambda: compare(a, b), done, self.finish_loading)
 
     def finish_loading(self, failed):

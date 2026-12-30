@@ -3,7 +3,7 @@ from PySide6.QtCore import QElapsedTimer, QEvent, QRectF, Qt, QTimer
 from PySide6.QtGui import QColor, QLinearGradient, QPainter
 from PySide6.QtWidgets import QWidget
 
-from .document_menu import EXCEL, TEXT
+from .document_menu import EXCEL, GRID_PAIRS
 
 
 def block(p, x, y, width, height, radius=5):
@@ -112,7 +112,7 @@ class ComparisonSkeleton(Skeleton):
             p.setClipRect(view.rect())
             w, h = view.width(), view.height()
             p.fillRect(view.rect(), background)
-            if page.pair in (TEXT, EXCEL):
+            if page.pair in GRID_PAIRS:
                 self.grid(p, w, h, side)
             else:
                 self.document(p, w, h, side)

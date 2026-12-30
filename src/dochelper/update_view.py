@@ -96,7 +96,7 @@ class Updates(QObject):
         if self.source is None:
             self.status = "В этой версии автоматические обновления отключены."
         if not self.installed:
-            self.status = "Установите DocHelper в профиль Windows, чтобы создать ярлык на рабочем столе."
+            self.status = f"Установите {NAME} в профиль Windows, чтобы создать ярлык на рабочем столе."
             if not getattr(sys, "frozen", False):
                 self.status = "Запуск из исходного кода. Автоматические обновления отключены."
 
@@ -243,7 +243,7 @@ class UpdatePage(QWidget):
         self.control = control
         layout = box(self, gap=12)
         heading = row(layout)
-        label(heading, "DocHelper", "heading", weight=1)
+        label(heading, NAME, "heading", weight=1)
         label(heading, "Версия " + __version__, "currentRelease")
         card = panel(layout, pad=18, gap=8)
         self.title = label(card, "", "heading", True)

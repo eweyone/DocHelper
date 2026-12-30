@@ -83,7 +83,7 @@ class DraftTests(unittest.TestCase):
         self.assertEqual(self.actions, [("create", [release.filename, "latest.json", "latest.sig"])])
         item, = self.remote
         self.assertEqual(item["prerelease"], "b" in p.__version__)
-        self.assertEqual(item["name"], "DocHelper "+p.__version__)
+        self.assertEqual(item["name"], "Docami "+p.__version__)
         current = releases()[0]
         block = draft.CHANGELOG.read_text(encoding="utf-8-sig").split("\n## ")[1]
         self.assertEqual(item["body"], block.split("\n", 1)[1].strip())

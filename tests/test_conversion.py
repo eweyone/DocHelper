@@ -9,7 +9,7 @@ import pypdfium2 as pdf
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QImage
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication, QFileDialog
+from PySide6.QtWidgets import QApplication, QFileDialog, QLabel
 
 from dochelper import office
 from dochelper.conversion import FORMATS, convert, formats, save_result
@@ -58,7 +58,7 @@ class ConversionTests(unittest.TestCase):
                     with self.subTest(source=source.name, kind=kind):
                         result = self.convert([source], kind)
                         target = result.path
-                        self.assertEqual(result.engine, "DocHelper")
+                        self.assertEqual(result.engine, "Docami")
                         self.assertGreater(target.stat().st_size, 0)
                         if target.suffix == ".pdf":
                             with pdf.PdfDocument(target) as doc:
@@ -143,16 +143,16 @@ class ConversionTests(unittest.TestCase):
             self.assertEqual(result.path.read_bytes(), self.pdf.read_bytes())
         with patch.object(office, "installed", return_value=True), \
                 patch.object(office.subprocess, "run", side_effect=OSError) as com:
-            self.assertEqual(self.convert([self.xlsx], "pdf").engine, "DocHelper")
+            self.assertEqual(self.convert([self.xlsx], "pdf").engine, "Docami")
             com.assert_called_once()
 
             def corrupt(*args, env, **kwargs):
                 Path(env["DOCHELPER_TO"]).write_bytes(b"%PDF-damaged")
             with patch.object(office.subprocess, "run", corrupt):
-                self.assertEqual(self.convert([self.docx], "pdf").engine, "DocHelper")
+                self.assertEqual(self.convert([self.docx], "pdf").engine, "Docami")
             with ZipFile(self.docx, "a") as archive:
                 archive.writestr("word/vbaProject.bin", b"test")
-            self.assertEqual(self.convert([self.docx], "pdf").engine, "DocHelper")
+            self.assertEqual(self.convert([self.docx], "pdf").engine, "Docami")
             other = book(self.root/"Связи.xlsx", {"Лист":[{"A":("WEBSERVICE(A2)",42)}]})
             self.assertFalse(office.passive_package(other))
             com.assert_called_once()
@@ -181,6 +181,43 @@ class ConversionTests(unittest.TestCase):
             self.assertTrue(page.saved)
             self.assertTrue(dest.read_bytes().startswith(b"%PDF-"))
             self.assertFalse(errors)
+
+    def test_beta_and_format_icons(self):
+        window = Window(self.root, restore=False)
+        self.addCleanup(window.close)
+        window.resize(900, 590)
+        window.show()
+        window.documents.click()
+        badge = window.convert_link.findChild(QLabel, "betaBadge")
+        self.assertEqual(badge.text(), "Beta")
+        self.assertEqual(window.convert_link.toolTip(), "Возможна нестабильная работа")
+        self.assertEqual(len(window.findChildren(QLabel, "betaBadge")), 3)
+        QTest.mouseClick(window.convert_link, Qt.LeftButton, pos=badge.geometry().center())
+        self.assertEqual(window.pages.currentIndex(), 2)
+        page = window.conversion
+        icons = page.examples.icons
+        self.assertEqual(set(icons), set(FORMATS) - {".jpg"})
+        photos = [self.root/("фото"+ext) for ext in (".png", ".jpg", ".jpeg")]
+        for photo in photos:
+            photo.touch()
+        for dark in (True, False):
+            window.appearance.choose(dark)
+            QTest.qWait(300)
+            self.assertGreaterEqual(badge.x() - window.convert_link.fontMetrics().horizontalAdvance(
+                window.convert_link.text()) - window.convert_link.iconSize().width() - 26, 4)
+            for paths in ([self.docx], [self.txt], [self.csv], [self.pdf], [self.xlsx],
+                          *([photo] for photo in photos), photos, []):
+                page.pick(paths)
+                wait(window)
+                active = {{"editable": ".docx", "jpg": ".jpeg"}.get(k, "."+k)
+                          for k in formats(paths)} if paths else set(icons)
+                self.assertEqual(page.examples.active, active)
+                for ext, (art, _) in icons.items():
+                    self.assertTrue(art.isVisible())
+                    image = art.pixmap().toImage()
+                    alpha = image.pixelColor(image.width()//3, image.height()//4).alpha()
+                    self.assertGreater(alpha, 0)
+                    self.assertEqual(alpha == 255, ext in active)
 
     def test_navigation_and_theme(self):
         window = Window(self.root, restore=False)

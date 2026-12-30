@@ -1,4 +1,4 @@
-"""Главное окно DocHelper, навигация, фоновые задания и журнал."""
+"""Главное окно Docami, навигация, фоновые задания и журнал."""
 from datetime import datetime
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -60,7 +60,7 @@ class BaseWindow(QMainWindow):
         links = box(rail, pad=13, gap=6)
         top = row(links, 9)
         top.setContentsMargins(10,11,0,20)
-        label(top, "").setPixmap(self.windowIcon().pixmap(28,28))
+        label(top, "").setPixmap(self.windowIcon().pixmap(36,36))
         label(top, self.name.replace(" ", "\n"), "heading", weight=1)
         self.theme_button = button(top, "", self.toggle_theme, "theme")
         self.theme_button.setFixedSize(32, 32)
@@ -162,6 +162,7 @@ class BaseWindow(QMainWindow):
             ("обе книги","Не выбраны обе книги"),
             ("именем уже","Имя файла уже занято"),
             ("доступ","Ошибка доступа к файлу или папке"),
+            ("xml","Проверьте структуру и кодировку XML"),
             ("txt","Проверьте текстовый файл и кодировку"),
             ("сравнения","Проверьте файлы для сравнения"),
             ("xlsx","Формат или структура XLSX не поддерживается"),

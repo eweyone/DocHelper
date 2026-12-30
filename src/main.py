@@ -20,6 +20,7 @@ from dochelper.document_menu import FORMATS
 def main():
     app = QApplication(sys.argv)
     app.setApplicationName(PROFILE)
+    app.setApplicationDisplayName(NAME)
     app.setStyle("Fusion")
     QLocale.setDefault(QLocale(QLocale.Russian, QLocale.Russia))
     app.setStyleSheet(theme())

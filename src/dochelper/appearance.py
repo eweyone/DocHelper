@@ -1,9 +1,9 @@
-"""Тема DocHelper и элементы управления настройками."""
+"""Тема Docami и элементы управления настройками."""
 from PySide6.QtCore import Qt, QSize, QEasingCurve, QVariantAnimation, QPropertyAnimation
 from PySide6.QtGui import QColor, QPainter, QPixmap
 from PySide6.QtWidgets import (QApplication, QCheckBox, QGraphicsOpacityEffect, QLabel,
                                QPushButton, QWidget)
-from . import ASSETS
+from . import ASSETS, NAME
 from .widgets import box, button, icon, label, panel, row, theme
 
 
@@ -195,8 +195,8 @@ class Appearance(QWidget):
             self.fade.start()
 
     def update_info(self):
-        self.info.setText("DocHelper меняет тему вместе с Windows." if self.system
-                          else "Выбранная тема действует только в DocHelper.")
+        self.info.setText(f"{NAME} меняет тему вместе с Windows." if self.system
+                          else f"Выбранная тема действует только в {NAME}.")
 
     def end_transition(self):
         if self.cover is not None:

@@ -8,12 +8,23 @@ from PySide6.QtWidgets import QComboBox, QFileDialog, QListWidget, QSizePolicy, 
 from .appearance import Switch
 from .convert_text import sheet_names
 from .conversion import FORMATS, convert, formats, save_result
-from .document_menu import file_icon, FileName
+from .document_menu import file_icon, FileName, FormatStrip
 from .loading import Skeleton
 from .widgets import Drop, box, button, label, panel, row
 
 TITLES = {"pdf": "PDF", "docx": "Word", "editable": "Word · текст", "txt": "Текст (TXT)",
           "csv": "CSV", "xlsx": "Excel", "png": "PNG", "jpg": "JPEG"}
+
+
+def beta_badge(layout, button=None):
+    badge = label(layout, "Beta", "betaBadge")
+    badge.setAlignment(Qt.AlignCenter)
+    badge.setFixedSize(29, 14)
+    badge.setToolTip("Возможна нестабильная работа")
+    if button is not None:
+        badge.setAttribute(Qt.WA_TransparentForMouseEvents)
+        button.setToolTip(badge.toolTip())
+        button.setAccessibleDescription("Beta. " + badge.toolTip())
 
 
 class Conversion:
@@ -23,7 +34,10 @@ class Conversion:
         self.paths = []
         self.temp = self.result = self.kind = None
         self.saved = False
-        label(layout, "Конвертация документов", "title")
+        heading = row(layout, 12)
+        label(heading, "Конвертация документов", "title")
+        beta_badge(heading)
+        heading.addStretch()
         self.intro = label(layout, "После конвертации откроется окно «Сохранить как».", "dropStatus")
         columns = row(layout, 18)
         layout.setStretchFactor(columns, 1)
@@ -37,12 +51,10 @@ class Conversion:
         self.remove.setAccessibleName("Убрать файлы")
         left.addStretch()
         self.art = label(left, "")
-        self.examples = QWidget()
-        strip = box(self.examples, horizontal=True)
-        for ext in (".docx", ".pdf", ".xlsx", ".txt"):
-            item = label(strip, "")
-            item.setPixmap(file_icon(ext, 48))
-            item.setAlignment(Qt.AlignCenter)
+        names = {ext: ext[1:].upper() for ext in FORMATS if ext != ".jpg"}
+        self.examples = FormatStrip(names, captions=False)
+        self.format_title = label(left, "Доступные форматы результата", "sub")
+        self.format_title.setAlignment(Qt.AlignCenter)
         left.addWidget(self.examples)
         self.name = FileName(left, "dropName")
         self.name.setFixedHeight(34)
@@ -153,7 +165,9 @@ class Conversion:
         self.drop.setProperty("attached", bool(paths))
         self.drop.highlight(False)
         self.art.setVisible(single)
-        self.examples.setVisible(not paths)
+        self.format_title.setVisible(bool(paths))
+        targets = {".editable": ".docx", ".jpg": ".jpeg"}
+        self.examples.display([targets.get("."+k, "."+k) for k in options] if paths else self.examples.icons)
         self.empty.setVisible(not paths)
         self.name.set_name(paths[0] if single else None)
         self.details.setToolTip("")

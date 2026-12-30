@@ -1,9 +1,12 @@
 """Параллельный просмотр ячеек XLSX и выровненных строк TXT."""
+from html import escape
+
 from PySide6.QtCore import QAbstractTableModel, QModelIndex, Qt, QSignalBlocker
 from PySide6.QtGui import QColor, QFont, QPen
 from PySide6.QtWidgets import (QAbstractItemView, QDialog, QHeaderView, QLabel, QPlainTextEdit,
                                QStackedWidget, QTabBar, QTableView, QStyledItemDelegate)
 from dochelper.files import column_name
+from . import NAME
 from .change_view import Toggle, description, tooltip
 from dochelper.widgets import box, button, row
 
@@ -268,7 +271,9 @@ class ParallelView:
         p = self.page
         p.index = self.first[tab] - 1
         p.counter.setText(f"Всего: {len(p.changes)}")
-        p.kind.setText("Текст совпадает" if self.result.sheets[tab].line_numbers is not None else "Лист совпадает")
+        sheet = self.result.sheets[tab]
+        match = "Лист совпадает" if sheet.line_numbers is None else "Текст совпадает"
+        p.kind.setText("XML совпадают" if sheet.name == "XML" and sheet.line_numbers else match)
         if self.result.sheets[tab].changes:
             p.kind.setText("Скрыто фильтрами")
         p.kind.setToolTip("")
@@ -327,7 +332,7 @@ class ParallelView:
         sheet = self.result.sheets[tab]
         kind, details, _ = sheet.changes[pos]
         p.kind.setText(kind)
-        p.kind.setToolTip(details or kind)
+        p.kind.setToolTip("<div>" + escape(details or kind).replace("\n", "<br>") + "</div>")
         if pos is None:
             for side, label in enumerate(p.details):
                 label.setText("Листа нет" if side == sheet.missing else sheet.name)
@@ -413,7 +418,7 @@ class ParallelView:
         pos = index.row(), index.column()
         sheet = self.result.sheets[self.tab]
         dialog = QDialog(self.page.window)
-        dialog.setWindowTitle("DocHelper · " + sheet.name)
+        dialog.setWindowTitle(NAME + " · " + sheet.name)
         dialog.resize(720, 340)
         layout = box(dialog, pad=18)
         fields = row(layout)

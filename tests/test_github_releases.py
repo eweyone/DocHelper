@@ -48,7 +48,7 @@ class GitHubTests(unittest.TestCase):
         self.assertEqual(req.get_method(), "GET")
         self.assertIsNone(req.data)
         self.assertFalse(req.has_header("Authorization"))
-        self.assertIn("DocHelper", req.get_header("User-agent"))
+        self.assertIn("Docami", req.get_header("User-agent"))
         self.assertEqual(timeout, 20)
         url = req.full_url
         self.urls.append(url)

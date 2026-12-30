@@ -21,6 +21,7 @@ QFrame#drop[hovering="true"], QFrame#drop[attached="true"][hovering="true"] {bac
 QLabel#formatName[format="Word"] {color:#91afff}
 QLabel#formatName[format="Excel"], QLabel#attachedStatus, QLabel#good {color:#66e4ba}
 QLabel#formatName[format="PDF"], QLabel#errorTitle, QPushButton#clearComparison {color:#ff98aa}
+QLabel#formatName[format="XML"] {color:#dfabff}
 QLabel#formatName:disabled, QLabel#filterName:disabled, QLabel#filterCount:disabled {color:#8999b0}
 QLabel#beforeTag, QPushButton#clearComparison:hover {background:#492937;color:#ff98aa}
 QLabel#afterTag, QPushButton#updateAvailable {background:#153d38;color:#66e4ba}
@@ -38,3 +39,4 @@ QPushButton#browseFile:hover, QPushButton#browseFile:focus, QPushButton#changeFi
 QHeaderView, QTableCornerButton::section {background:#263349;border:0}
 QPushButton#changeFilter:disabled {border-color:#334055}
 QPushButton#compareToggle:hover, QPushButton#browseFile:hover {border-color:#8399ee}
+QLabel#betaBadge {color:#ffb765;border-color:#ef9c44}

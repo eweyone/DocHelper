@@ -52,6 +52,7 @@ class SplitTests(unittest.TestCase):
         self.assertEqual(old.read_bytes(), b"old")
         self.assertEqual(Path(QFile.symLinkTarget(str(shortcut))), old)
         new, = [p for p in self.root.glob("*.lnk") if p != shortcut]
+        self.assertEqual(new.name, "Docami.lnk")
         self.assertEqual(Path(QFile.symLinkTarget(str(new))), target)
         self.assertEqual(target.read_bytes(), b"new")
 
@@ -74,5 +75,5 @@ class SplitTests(unittest.TestCase):
 
     def test_profile(self):
         self.assertEqual(PROFILE, "DocHelperDocuments")
-        self.assertEqual(NAME, "DocHelper")
+        self.assertEqual(NAME, "Docami")
         self.assertEqual(installer.NAME, PROFILE + ".exe")

@@ -12,7 +12,7 @@ from zipfile import ZipFile, BadZipFile
 from PySide6.QtCore import Qt, QSizeF
 from PySide6.QtGui import QImage, QImageReader, QPageLayout, QPainter, QPdfWriter, QTextDocument
 
-from . import ROOT, office
+from . import ROOT, NAME, office
 from .convert_text import csv_to_excel, export_sheet, sheet_names, sheets, text_from_word, text_to_word
 from .document_diff import read_document
 from .files import ReportError
@@ -172,7 +172,7 @@ def convert(paths, kind, folder, *, first=1, last=0, quality=92,
     source = copies[0]
     ext = source.suffix
     target = folder / ("result.docx" if kind == "editable" else "result."+kind)
-    engine = "DocHelper"
+    engine = NAME
     try:
         if ext in (".xlsx", ".docx"):
             with ZipFile(source) as book:
