@@ -6,10 +6,12 @@ from PySide6.QtWidgets import QLabel, QSizePolicy, QWidget
 
 from dochelper.widgets import Drop, box, button, icon, label, row
 
-FORMATS = {".docx": "Word", ".pdf": "PDF", ".xlsx": "Excel", ".txt": "TXT"}
+FORMATS = {".docx": "Word", ".pdf": "PDF", ".xlsx": "Excel", ".txt": "TXT", ".xml": "XML"}
 EXCEL = (".xlsx", ".xlsx")
 TEXT = (".txt", ".txt")
-PAIRS = ((".docx", ".docx"), (".pdf", ".pdf"), (".docx", ".pdf"), EXCEL, TEXT)
+XML = (".xml", ".xml")
+GRID_PAIRS = (EXCEL, TEXT, XML)
+PAIRS = ((".docx", ".docx"), (".pdf", ".pdf"), (".docx", ".pdf"), *GRID_PAIRS)
 
 
 def pair_title(pair):
@@ -18,7 +20,8 @@ def pair_title(pair):
 
 def file_icon(ext, size, enabled=True):
     """Формат читается по надписи даже без цвета."""
-    color = {".docx":"#285bc6", ".pdf":"#ca3544", ".xlsx":"#158057", ".txt":"#62728a"}[ext]
+    color = {".docx":"#285bc6", ".pdf":"#ca3544", ".xlsx":"#158057", ".txt":"#62728a",
+             ".png":"#7653b6", ".jpg":"#bb5330", ".jpeg":"#bb5330", ".csv":"#087a76", ".xml":"#9751aa"}[ext]
     color = QColor(color if enabled else "#8995ab")
     image = QPixmap(size*2, size*2)
     image.setDevicePixelRatio(2)
@@ -44,10 +47,10 @@ def file_icon(ext, size, enabled=True):
         painter.fillPath(fold, color.lighter(135))
         painter.setBrush(color)
         painter.drawRoundedRect(QRectF(5, 23, 54, 31), 5, 5)
-        text = {".docx":"W", ".xlsx":"X"}.get(ext, FORMATS[ext])
+        text = {".docx":"W", ".xlsx":"X", ".jpg":"JPEG"}.get(ext, ext[1:].upper())
         font = QFont("Segoe UI")
         font.setBold(True)
-        font.setPixelSize(22 if len(text)==1 else 17)
+        font.setPixelSize({1:22, 4:15}.get(len(text), 17))
         painter.setFont(font)
         painter.setOpacity(1)
         painter.setPen(Qt.white)
@@ -63,6 +66,46 @@ def compatible(ext):
 def format_list(options):
     names = [FORMATS[ext] for ext in options]
     return " или ".join([", ".join(names[:-1]), names[-1]]) if len(names) > 1 else names[0]
+
+
+class FormatStrip(QWidget):
+    """Все значки остаются на месте. Активные форматы задаёт текущий сценарий."""
+
+    def __init__(self, names, captions=True):
+        super().__init__()
+        self.icons = {}
+        self.active = set(names)
+        self.setMaximumWidth(len(names)*76)
+        strip = box(self, True, gap=0)
+        for ext, name in names.items():
+            column = box(gap=5)
+            strip.addLayout(column, 1)
+            art = label(column, "")
+            art.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
+            art.setFixedHeight(52)
+            art.setAlignment(Qt.AlignCenter)
+            art.setAccessibleName(name)
+            caption = label(column, name, "formatName")
+            caption.setAlignment(Qt.AlignCenter)
+            caption.setProperty("format", name)
+            caption.setVisible(captions)
+            self.icons[ext] = art, caption
+
+    def display(self, options):
+        self.active = set(options)
+        self.refresh()
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self.refresh()
+
+    def refresh(self):
+        size = min(52, max(24, self.width()//len(self.icons)-2))
+        for ext, (art, caption) in self.icons.items():
+            enabled = ext in self.active
+            art.setPixmap(file_icon(ext, size, enabled))
+            art.setToolTip(caption.text() + ("" if enabled else " · недоступно"))
+            caption.setEnabled(enabled)
 
 
 class FileName(QLabel):
@@ -112,23 +155,12 @@ class DocumentDrop(Drop):
         self.body.addWidget(self.prompt, 1)
         layout = box(self.prompt, gap=0)
         layout.addStretch(3)
-        formats = QWidget()
-        formats.setMaximumWidth(320)
-        band = row(layout, 0)
-        band.addStretch(1)
-        band.addWidget(formats, 100)
-        band.addStretch(1)
-        strip = box(formats, True, gap=0)
-        self.icons = {}
-        for ext, name in FORMATS.items():
-            column = box(gap=5)
-            strip.addLayout(column, 1)
-            art = label(column, "")
-            caption = label(column, name, "formatName")
-            art.setAlignment(Qt.AlignCenter)
-            caption.setAlignment(Qt.AlignCenter)
-            caption.setProperty("format", name)
-            self.icons[ext] = art, caption
+        self.strip = FormatStrip(FORMATS)
+        self.icons = self.strip.icons
+        formats = row(layout, 0)
+        formats.addStretch()
+        formats.addWidget(self.strip, 100)
+        formats.addStretch()
 
         layout.addStretch(2)
         self.name = FileName(layout, "dropName")
@@ -176,7 +208,4 @@ class DocumentDrop(Drop):
         else:
             prefix = "Подойдут " if len(options) > 1 else "Подойдёт только "
             self.status.setText(prefix + format_list(options))
-        for ext, (art, caption) in self.icons.items():
-            active = ext == path.suffix.lower() if path else ext in options
-            art.setPixmap(file_icon(ext, 52, active))
-            caption.setEnabled(active)
+        self.strip.display([path.suffix.lower()] if path else options)

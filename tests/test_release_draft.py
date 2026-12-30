@@ -46,7 +46,7 @@ class DraftTests(unittest.TestCase):
             return subprocess.CompletedProcess(cmd, 0, json.dumps(data).encode(), b"")
         if command == "api":
             self.assertEqual(args[:2], ["--hostname", "github.com"])
-            self.assertTrue(args[2].startswith("repos/eweyone/DocHelper/"))
+            self.assertTrue(args[2].startswith("repos/eweyone/Docami/"))
             if args[2].endswith("git/ref/heads/main"):
                 return success({"object": {"sha": "a"*40}})
             self.assertIn("releases?per_page=", args[2])
@@ -55,7 +55,7 @@ class DraftTests(unittest.TestCase):
         self.assertEqual(command, "release")
         action, tag = args[:2]
         self.assertEqual(tag, "v"+draft.__version__)
-        self.assertEqual(args[args.index("--repo")+1], "github.com/eweyone/DocHelper")
+        self.assertEqual(args[args.index("--repo")+1], "github.com/eweyone/Docami")
         self.assertNotIn("--clobber", args)
         files = args[2:args.index("--repo")]
         self.actions.append((action, files))
@@ -83,7 +83,7 @@ class DraftTests(unittest.TestCase):
         self.assertEqual(self.actions, [("create", [release.filename, "latest.json", "latest.sig"])])
         item, = self.remote
         self.assertEqual(item["prerelease"], "b" in p.__version__)
-        self.assertEqual(item["name"], "DocHelper "+p.__version__)
+        self.assertEqual(item["name"], "Docami "+p.__version__)
         current = releases()[0]
         block = draft.CHANGELOG.read_text(encoding="utf-8-sig").split("\n## ")[1]
         self.assertEqual(item["body"], block.split("\n", 1)[1].strip())

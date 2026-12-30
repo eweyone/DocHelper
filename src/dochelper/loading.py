@@ -3,7 +3,7 @@ from PySide6.QtCore import QElapsedTimer, QEvent, QRectF, Qt, QTimer
 from PySide6.QtGui import QColor, QLinearGradient, QPainter
 from PySide6.QtWidgets import QWidget
 
-from .document_menu import EXCEL, TEXT
+from .document_menu import EXCEL, GRID_PAIRS
 
 
 def block(p, x, y, width, height, radius=5):
@@ -38,7 +38,9 @@ class Skeleton(QWidget):
             span = max(90, self.width() * .42)
             x = self.clock.elapsed() % 1600 / 1600 * (self.width() + span) - span
             brush = QLinearGradient(x, 0, x + span, span * .12)
-            for pos, color in ((0,"#dce4f4"),(.5,"#f1f5ff"),(1,"#dce4f4")):
+            self.dark = self.window().property("dark")
+            base, shine = ("#303e56", "#485a78") if self.dark else ("#dce4f4", "#f1f5ff")
+            for pos, color in ((0, base), (.5, shine), (1, base)):
                 brush.setColorAt(pos, QColor(color))
             p.setBrush(brush)
             self.draw(p)
@@ -72,7 +74,7 @@ class ComparisonSkeleton(Skeleton):
 
     def draw(self, p):
         page = self.page
-        background = QColor("#f4f6fb")
+        background = QColor("#101622" if self.dark else "#f4f6fb")
         for button in (page.export, page.reset, page.start):
             if button.isVisible():
                 rect = button.geometry()
@@ -90,7 +92,7 @@ class ComparisonSkeleton(Skeleton):
 
         bar = page.bar
         p.save()
-        p.setBrush(QColor("white"))
+        p.setBrush(QColor("#1c2535" if self.dark else "white"))
         block(p, bar.x()+2, bar.y()+2, bar.width()-4, bar.height()-4, 10)
         p.restore()
         for item in (*bar.filters.values(), bar.highlight, bar.tips):
@@ -110,15 +112,15 @@ class ComparisonSkeleton(Skeleton):
             p.setClipRect(view.rect())
             w, h = view.width(), view.height()
             p.fillRect(view.rect(), background)
-            if page.pair in (TEXT, EXCEL):
+            if page.pair in GRID_PAIRS:
                 self.grid(p, w, h, side)
             else:
                 self.document(p, w, h, side)
             p.restore()
 
     def document(self, p, w, h, side):
-        p.fillRect(0, 0, w, h, QColor("#e4e9f2"))
-        p.fillRect(1, 1, w-10, h, QColor("white"))
+        p.fillRect(0, 0, w, h, QColor("#263349" if self.dark else "#e4e9f2"))
+        p.fillRect(1, 1, w-10, h, QColor("#1c2535" if self.dark else "white"))
         margin = round(w*.09)
         width = w-2*margin-10
         block(p, margin, 32, width*.52, 18)
@@ -138,14 +140,14 @@ class ComparisonSkeleton(Skeleton):
                 for i in range(3):
                     block(p, i*93, h+6, 87, 30)
         p.setClipRect(0, 0, w, h)
-        p.fillRect(0, 0, w, h, QColor("white"))
-        p.fillRect(0, 0, 42, h, QColor("#edf1fa"))
+        p.fillRect(0, 0, w, h, QColor("#1c2535" if self.dark else "white"))
+        p.fillRect(0, 0, 42, h, QColor("#263349" if self.dark else "#edf1fa"))
         header = 28 if sheet else 0
         columns = max(3, (w-42)//104) if sheet else 1
         width = (w-42)/columns
-        line = QColor("#e7ebf3")
+        line = QColor("#334055" if self.dark else "#e7ebf3")
         if sheet:
-            p.fillRect(0, 0, w, header, QColor("#edf1fa"))
+            p.fillRect(0, 0, w, header, QColor("#263349" if self.dark else "#edf1fa"))
             for col in range(columns):
                 block(p, 42+(col+.5)*width-10, 9, 20, 10)
                 p.fillRect(round(42+col*width), 0, 1, h, line)

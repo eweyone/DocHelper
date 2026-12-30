@@ -1,4 +1,4 @@
-"""Чтение публичных выпусков DocHelper. Токен GitHub не требуется."""
+"""Чтение публичных выпусков Docami. Токен GitHub не требуется."""
 from contextlib import contextmanager
 import json
 import re
@@ -6,9 +6,9 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
 from urllib.request import build_opener, HTTPRedirectHandler, Request
 
-from . import __version__
+from . import NAME, __version__
 
-REPOSITORY = "eweyone/DocHelper"
+REPOSITORY = "eweyone/Docami"
 API = f"https://api.github.com/repos/{REPOSITORY}/releases"
 DOWNLOADS = f"https://github.com/{REPOSITORY}/releases/download/"
 MAX_RESPONSE = 2 * 1024**2
@@ -32,7 +32,7 @@ class AssetRedirect(HTTPRedirectHandler):
 
 @contextmanager
 def open_url(url):
-    request = Request(url, headers={"User-Agent": f"DocHelper/{__version__}",
+    request = Request(url, headers={"User-Agent": f"{NAME}/{__version__}",
                                     "Accept": "application/vnd.github+json" if url.startswith(API)
                                     else "application/octet-stream"})
     try:

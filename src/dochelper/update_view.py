@@ -6,10 +6,11 @@ import sys
 from threading import Thread
 
 from PySide6.QtCore import QObject, QStandardPaths, Qt, QTimer, Signal
-from PySide6.QtWidgets import QCheckBox, QDialog, QMessageBox, QPlainTextEdit, QWidget
+from PySide6.QtWidgets import QMessageBox, QPlainTextEdit, QWidget
 
 from . import NAME, __version__, installer, updates
 from .loading import Skeleton
+from .appearance import Switch
 from .widgets import box, row, label, button, panel
 
 
@@ -30,12 +31,7 @@ class UpdateNotice(QWidget):
     """Уведомление остаётся на экране, не забирая фокус у текущего окна."""
 
     def __init__(self, control):
-        super().__init__(None, Qt.Tool | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint
-                         | Qt.WindowDoesNotAcceptFocus)
-        self.setAttribute(Qt.WA_ShowWithoutActivating)
-        self.setAttribute(Qt.WA_TranslucentBackground)
-        self.setAttribute(Qt.WA_QuitOnClose, False)
-        self.setWindowTitle("DocHelper · Обновления")
+        super().__init__(control.window)
         self.open = button(box(self), "", control.show, "updateNotice")
         line = box(self.open, horizontal=True, pad=14, gap=12)
         text = box(gap=4)
@@ -58,10 +54,14 @@ class UpdateNotice(QWidget):
         size = self.open.layout().sizeHint()
         self.open.setFixedSize(max(325, size.width() + 4), size.height() + 4)
         self.setFixedSize(self.open.size())
-        area = window.screen().availableGeometry()
-        self.move(area.right() + 1 - self.width() - 20, area.top() + 20)
+        self.open.setEnabled(not window.job)
         self.show()
         self.raise_()
+        window.place_notice()
+
+    def hideEvent(self, event):
+        super().hideEvent(event)
+        self.parentWidget().place_notice()
 
 
 class Updates(QObject):
@@ -78,7 +78,7 @@ class Updates(QObject):
         self.available = None
         self.ready = self.busy = self.installing = self.later = False
         self.downloading = self.automatic = False
-        self.dialog = self.notice = None
+        self.notice = None
         self.notified = None
         self.hourly = QTimer(self, interval=60 * 60 * 1000)
         self.hourly.timeout.connect(self.automatic_check)
@@ -87,16 +87,18 @@ class Updates(QObject):
         self.timer.timeout.connect(self.poll)
         self.timeout = QTimer(self, interval=12000, singleShot=True)
         self.timeout.timeout.connect(self.waiting)
-        self.nav = button(layout, "Обновления", self.show, "link")
+        self.nav = button(layout, "", self.show, "updateAvailable", "download")
+        self.nav.setFixedSize(36, 36)
+        self.nav.setToolTip("Доступно обновление")
+        self.nav.setAccessibleName(self.nav.toolTip())
+        self.nav.hide()
         self.status = "Проверка ещё не выполнялась в этом сеансе."
         if self.source is None:
             self.status = "В этой версии автоматические обновления отключены."
         if not self.installed:
-            self.status = "Установите DocHelper в профиль Windows, чтобы создать ярлык на рабочем столе."
+            self.status = f"Установите {NAME} в профиль Windows, чтобы создать ярлык на рабочем столе."
             if not getattr(sys, "frozen", False):
                 self.status = "Запуск из исходного кода. Автоматические обновления отключены."
-            else:
-                self.nav.setText("Установить на ПК")
 
     def enabled(self, name):
         return self.settings.value("updates/" + name, name != "onClose", type=bool)
@@ -137,7 +139,6 @@ class Updates(QObject):
     def run(self, work, status):
         self.busy = True
         self.status = status
-        self.nav.setToolTip(status)
         self.changed.emit()
         self.timer.start()
         self.timeout.start()
@@ -167,13 +168,10 @@ class Updates(QObject):
                 if self.notice:
                     self.notice.hide()
             self.available = result
-            self.nav.setText("Доступно обновление" if result else "Обновления")
-            self.nav.setObjectName("updateAvailable" if result else "link")
-            self.nav.style().unpolish(self.nav)
-            self.nav.style().polish(self.nav)
+            self.nav.setVisible(bool(result))
             if result and self.notified != result.sequence:
                 self.notified = result.sequence
-                if self.automatic and not self.dialog:
+                if self.automatic and not self.window.update_page.isVisible():
                     if not self.notice:
                         self.notice = UpdateNotice(self)
                     self.notice.present(self.window, result)
@@ -182,7 +180,6 @@ class Updates(QObject):
                 return
             self.status = ("Подпись и файл проверены. Можно установить обновление." if self.ready else
                            "Подпись выпуска проверена." if result else "Для этой версии обновлений нет.")
-        self.nav.setToolTip(self.status)
         self.changed.emit()
 
     def active_work(self):
@@ -191,22 +188,8 @@ class Updates(QObject):
     def show(self):
         if self.notice:
             self.notice.hide()
-        if self.dialog:
-            self.dialog.raise_()
-            return
-        if self.window.isMinimized():
-            self.window.showNormal()
-        self.window.raise_()
-        self.window.activateWindow()
-        self.dialog = UpdateDialog(self)
-        accepted = self.dialog.exec()
-        self.dialog.deleteLater()
-        self.dialog = None
-        if accepted:
-            if self.installed:
-                self.apply(True)
-            else:
-                self.install()
+        if not self.window.job:
+            self.window.open_settings(True)
 
     def install(self):
         if self.active_work():
@@ -254,48 +237,41 @@ class Updates(QObject):
             self.apply(False)
 
 
-class UpdateDialog(QDialog):
+class UpdatePage(QWidget):
     def __init__(self, control):
-        super().__init__(control.window)
+        super().__init__()
         self.control = control
-        self.setWindowTitle(NAME + " · Обновления")
-        self.setObjectName("history")
-        self.setMinimumWidth(530)
-        self.resize(550, 470 if control.installed and control.source is not None else 285)
-        layout = box(self, pad=23, gap=15)
+        layout = box(self, gap=12)
         heading = row(layout)
-        label(heading, "Обновления", "historyTitle", weight=1)
+        label(heading, NAME, "heading", weight=1)
         label(heading, "Версия " + __version__, "currentRelease")
         card = panel(layout, pad=18, gap=8)
         self.title = label(card, "", "heading", True)
         self.status = label(card, "", "sub", True)
         self.notes = QPlainTextEdit()
         self.notes.setReadOnly(True)
-        self.notes.setMinimumHeight(85)
+        self.notes.setFixedHeight(85)
         card.addWidget(self.notes)
         self.pending_notes = Skeleton(notes=True)
         self.pending_notes.setFixedHeight(85)
         card.addWidget(self.pending_notes)
+        self.last = label(card, "", "sub", True)
         if control.installed and control.source is not None:
-            self.last = label(card, "", "sub", True)
+            options = panel(layout, pad=14, gap=2)
             for name, caption in (("auto", "Проверять наличие обновлений при запуске и каждый час"),
                                   ("download", "Автоматически загружать обновления"),
                                   ("onClose", "Устанавливать при закрытии, если нет открытых документов")):
-                option = QCheckBox(caption)
-                option.setChecked(control.enabled(name))
-                option.toggled.connect(lambda value, n=name: control.set_option(n, value))
-                layout.addWidget(option)
+                Switch(options, caption, control.enabled(name), lambda state, n=name: control.set_option(n, state))
         layout.addStretch()
         actions = row(layout)
         self.check = button(actions, "Проверить сейчас", control.check, "link")
         actions.addStretch()
-        self.close_btn = button(actions, "Закрыть", self.defer)
+        self.close_btn = button(actions, "Позже", self.defer)
         self.action = button(actions, "", self.perform, "primary")
         self.pending_action = Skeleton()
         self.pending_action.setFixedSize(145, 41)
         actions.addWidget(self.pending_action)
         self.action.setAutoDefault(False)
-        self.close_btn.setDefault(True)
         control.changed.connect(self.refresh)
         self.refresh()
 
@@ -303,13 +279,14 @@ class UpdateDialog(QDialog):
         c = self.control
         release = c.available
         self.status.setText(c.status)
+        self.last.setVisible(c.installed and c.source is not None)
         self.check.setVisible(c.installed and c.source is not None)
         self.check.setEnabled(not c.busy)
         checking = c.busy and not c.downloading
         self.pending_notes.setVisible(checking)
         self.pending_action.setVisible(c.busy)
         self.notes.setVisible(bool(release) and not checking)
-        self.close_btn.setText("Позже" if release else "Закрыть")
+        self.close_btn.setVisible(bool(release) and not c.later)
         if not c.installed:
             self.title.setText("Установка на этот компьютер")
             self.action.setText("Установить и открыть")
@@ -328,15 +305,18 @@ class UpdateDialog(QDialog):
             word = "Возврат к версии" if release.rollback_from else "Доступно обновление до версии"
             self.title.setText(f"{word} {release.version}  ·  {release.size / 1024**2:.1f} МБ")
             self.notes.setPlainText(release.notes)
-            self.action.setText("Перезапустить" if c.ready else "Загрузить")
+            self.action.setText("Установить и перезапустить" if c.ready else "Загрузить")
         self.action.setToolTip("Дождитесь завершения обработки." if c.window.job else "")
 
     def perform(self):
-        if self.control.installed and not self.control.ready:
-            self.control.fetch()
+        if not self.control.installed:
+            self.control.install()
+        elif self.control.ready:
+            self.control.apply(True)
         else:
-            self.accept()
+            self.control.fetch()
 
     def defer(self):
         self.control.later = True
-        self.reject()
+        self.refresh()
+        self.control.window.go(0)

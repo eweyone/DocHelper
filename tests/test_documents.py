@@ -120,7 +120,9 @@ class Documents(unittest.TestCase):
         window.resize(900,590)
         window.show()
         app.processEvents()
-        self.assertEqual(window.pages.count(), 1)
+        self.assertEqual(window.pages.count(), 4)
+        window.compare_link.click()
+        app.processEvents()
         self.assertTrue(window.documents.isChecked())
         self.assertEqual(window.pages.currentWidget().horizontalScrollBar().maximum(), 0)
         self.assertEqual(window.pages.currentWidget().verticalScrollBar().maximum(), 0)
@@ -128,7 +130,7 @@ class Documents(unittest.TestCase):
 
     def assert_formats(self, zone, active):
         self.assertTrue(zone.prompt.isVisible())
-        self.assertEqual(set(zone.icons), {".docx", ".pdf", ".xlsx", ".txt"})
+        self.assertEqual(set(zone.icons), {".docx", ".pdf", ".xlsx", ".txt", ".xml"})
         for ext, (art, caption) in zone.icons.items():
             self.assertTrue(art.isVisible())
             self.assertEqual(caption.isEnabled(), ext in active)
@@ -142,7 +144,7 @@ class Documents(unittest.TestCase):
         self.assertFalse(page.start.isEnabled())
         self.assertFalse(page.reset.isEnabled())
         options = {".docx": {".docx",".pdf"}, ".pdf": {".docx",".pdf"},
-                   ".xlsx": {".xlsx"}, ".txt": {".txt"}}
+                   ".xlsx": {".xlsx"}, ".txt": {".txt"}, ".xml": {".xml"}}
         for side in range(2):
             zone, other = page.drops[side], page.drops[1-side]
             for ext, compatible in options.items():
@@ -176,7 +178,7 @@ class Documents(unittest.TestCase):
         c.touch()
         with patch.object(QFileDialog, "getOpenFileName", return_value=(str(a), "")) as dialog:
             left.browse.click()
-            self.assertIn("*.docx *.pdf *.xlsx *.txt", dialog.call_args.args[3])
+            self.assertIn("*.docx *.pdf *.xlsx *.txt *.xml", dialog.call_args.args[3])
             self.assertEqual(right.status.text(), "Подойдут Word или PDF")
             dialog.return_value = str(b), ""
             right.browse.click()
@@ -220,7 +222,7 @@ class Documents(unittest.TestCase):
         window.resize(900,590)
         window.show()
         self.assertFalse(hasattr(window, "reports"))
-        window.documents.click()
+        window.compare_link.click()
         page = window.document_comparison
         drop(page.drops[0], [a,b])
         page.start.click()
@@ -244,7 +246,7 @@ class Documents(unittest.TestCase):
         self.assertEqual(page.index, 0)
         page.prev.click()
         self.assertEqual(page.index, 1)
-        window.documents.click()
+        window.compare_link.click()
         self.assertEqual(page.index, 1)
         QTest.keyClick(window, Qt.Key_F3)
         self.assertEqual(page.index, 0)

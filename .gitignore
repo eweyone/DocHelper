@@ -27,6 +27,7 @@
 !/assets/app.ico
 !/assets/*.svg
 !/assets/style.qss
+!/assets/dark.qss
 !/tests/
 !/tests/*.py
 

@@ -20,6 +20,7 @@ from dochelper.document_menu import FORMATS
 def main():
     app = QApplication(sys.argv)
     app.setApplicationName(PROFILE)
+    app.setApplicationDisplayName(NAME)
     app.setStyle("Fusion")
     QLocale.setDefault(QLocale(QLocale.Russian, QLocale.Russia))
     app.setStyleSheet(theme())
@@ -42,6 +43,10 @@ def main():
     if smoke:
         if len(PUBLIC_KEY.read_bytes()) != 32:
             return 1
+        if window.pages.count() != 4 or window.pages.currentIndex() != 0:
+            return 1
+        window.theme_button.click()
+        window.theme_button.click()
         history=HistoryDialog(window,releases())
         if history.grab().isNull() or window.windowTitle() != NAME:
             return 1

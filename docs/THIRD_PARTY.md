@@ -1,10 +1,16 @@
-# Компоненты DocHelper
+# Компоненты Docami
 
 В сборке для Windows x64 используются неизменённые библиотеки из пакетов PyPI. При запуске PyInstaller извлекает динамические библиотеки Qt во временную папку.
 
 Для загрузки обновлений с GitHub Releases используются модули urllib и ssl из стандартной библиотеки Python.
 
-Значки форматов и скелетоны экранов загрузки рисует DocHelper средствами Qt (QPainter, QLinearGradient и QTimer). Внешние наборы значков и дополнительные библиотеки для анимации не используются.
+Для сравнения XML используется xml.parsers.expat из стандартной библиотеки Python. Логотип Docami в SVG и ICO подготовлен по предоставленному владельцем варианту «03 Оригинал».
+
+Значки форматов и скелетоны экранов загрузки рисует Docami средствами Qt (QPainter, QLinearGradient и QTimer). Внешние наборы значков и дополнительные библиотеки для анимации не используются.
+
+Иллюстрации главной страницы и значки солнца и луны входят в ресурсы Docami. Шрифты и пакеты значков сторонних разработчиков не требуются.
+
+Для экспорта DOCX и XLSX в PDF опционально используются Windows PowerShell и COM установленного Microsoft Word или Excel (метод ExportAsFixedFormat). Эти приложения не входят в пакет. Для автономной обработки используются Qt, PDFium и стандартная библиотека Python. Установка дополнительных пакетов не нужна.
 
 Для создания черновика выпуска издатель использует [GitHub CLI](https://github.com/cli/cli) (MIT). Утилита устанавливается отдельно и не входит в EXE.
 
@@ -14,4 +20,3 @@
 - Исходные тексты Qt и Qt for Python доступны на https://download.qt.io/official_releases/qt/ и https://code.qt.io/cgit/pyside/pyside-setup.git/
 - PyInstaller 6.22.3, PyInstaller Development Team, GPL с исключением для загрузчика. https://pyinstaller.org/en/stable/license.html
 - pypdfium2 5.16.1, BSD-3-Clause или Apache-2.0, и PDFium 161.0.8216.0. Тексты лицензий поставляются в каталоге licenses/pypdfium2 внутри сборки.
-

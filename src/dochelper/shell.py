@@ -1,4 +1,4 @@
-"""Главное окно DocHelper, навигация, фоновые задания и журнал."""
+"""Главное окно Docami, навигация, фоновые задания и журнал."""
 from datetime import datetime
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -54,17 +54,23 @@ class BaseWindow(QMainWindow):
         layout = box(central, True, gap=0)
         rail = QFrame()
         rail.setObjectName("rail")
-        rail.setFixedWidth(182)
+        self.rail = rail
+        rail.setFixedWidth(210)
         layout.addWidget(rail)
         links = box(rail, pad=13, gap=6)
         top = row(links, 9)
         top.setContentsMargins(10,11,0,20)
-        label(top, "").setPixmap(self.windowIcon().pixmap(28,28))
+        label(top, "").setPixmap(self.windowIcon().pixmap(36,36))
         label(top, self.name.replace(" ", "\n"), "heading", weight=1)
+        self.theme_button = button(top, "", self.toggle_theme, "theme")
+        self.theme_button.setFixedSize(32, 32)
         self.navigation = self.create_navigation(links)
         links.addStretch()
-        self.errors_button = button(links, "Журнал ошибок", self.show_errors, "link")
-        self.updates = Updates(self, links)
+        self.errors_button = button(links, "  Журнал ошибок", self.show_errors, "railAction", "alert")
+        settings = row(links, 2)
+        self.settings_button = button(settings, "  Настройки", self.open_settings, "nav", "gear", 1)
+        self.navigation += (self.settings_button,)
+        self.updates = Updates(self, settings)
         self.version_button = button(links, "Версия " + __version__ + "   ›", self.show_history, "version")
         self.version_button.setToolTip("История изменений")
         self.version_button.setAccessibleName("История изменений. Версия " + __version__)
@@ -72,6 +78,7 @@ class BaseWindow(QMainWindow):
         layout.addWidget(self.pages, 1)
         self.create_pages()
         self.go(0)
+        self.init_theme()
         if restore:
             QTimer.singleShot(0,self.restore_session)
             QTimer.singleShot(1000,self.updates.start)
@@ -124,6 +131,9 @@ class BaseWindow(QMainWindow):
         for item in self.navigation:
             item.setEnabled(False)
         self.errors_button.setEnabled(False)
+        self.updates.nav.setEnabled(False)
+        if self.updates.notice:
+            self.updates.notice.open.setEnabled(False)
         self.job.finished.connect(self.finished)
         self.job.start()
 
@@ -134,6 +144,9 @@ class BaseWindow(QMainWindow):
         for item in self.navigation:
             item.setEnabled(True)
         self.errors_button.setEnabled(True)
+        self.updates.nav.setEnabled(True)
+        if self.updates.notice:
+            self.updates.notice.open.setEnabled(True)
         self.updates.changed.emit()
         if job.error:
             self.error(job.error)
@@ -149,6 +162,7 @@ class BaseWindow(QMainWindow):
             ("обе книги","Не выбраны обе книги"),
             ("именем уже","Имя файла уже занято"),
             ("доступ","Ошибка доступа к файлу или папке"),
+            ("xml","Проверьте структуру и кодировку XML"),
             ("txt","Проверьте текстовый файл и кодировку"),
             ("сравнения","Проверьте файлы для сравнения"),
             ("xlsx","Формат или структура XLSX не поддерживается"),

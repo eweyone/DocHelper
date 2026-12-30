@@ -87,7 +87,7 @@ class ParallelTests(unittest.TestCase):
         w.error = self.errors.append
         w.resize(900, 590)
         w.show()
-        w.documents.click()
+        w.compare_link.click()
         p = w.document_comparison
         drop(p.drops[0], paths)
         self.assertEqual(p.pair, pair)
@@ -194,7 +194,7 @@ class ParallelTests(unittest.TestCase):
         grid.inspect(grid.tables[0].model().index(0,1))
         self.assertIn("=1+2", text[0])
         self.assertIn("=2+1", text[1])
-        self.w.documents.click()
+        self.w.compare_link.click()
         self.assertEqual(grid.tab, 24)
         book(self.y, {name:[{"A":"Сохранилось","B":("1+2",3)}] for name in reversed(names)})
         page.start.click()

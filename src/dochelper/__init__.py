@@ -1,11 +1,11 @@
-"""DocHelper для Windows."""
+"""Docami для Windows."""
 from pathlib import Path
 import re
 import sys
 
 ROOT = Path(sys._MEIPASS) if getattr(sys,"frozen",False) else Path(__file__).resolve().parents[2]
 
-NAME = "DocHelper"
+NAME = "Docami"
 PROFILE = "DocHelperDocuments"
 PRODUCT = PROFILE + "/windows-x64/v1"
 CHANGELOG = ROOT / "CHANGELOG.md"

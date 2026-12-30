@@ -13,7 +13,7 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QFileDialog
 
 from dochelper.shell import Job
-from dochelper.update_view import UpdateDialog
+from dochelper.update_view import UpdatePage
 from dochelper.updates import Release
 from dochelper.window import Window
 
@@ -28,6 +28,7 @@ class LoadingTests(unittest.TestCase):
         self.errors = []
         self.window.error = self.errors.append
         self.window.show()
+        self.window.compare_link.click()
         self.page = self.window.document_comparison
 
     def capture(self, widget, name, *, ready=False):
@@ -105,6 +106,32 @@ class LoadingTests(unittest.TestCase):
             self.assertEqual(p.hint.text(), hint)
             self.assertTrue(p.export.isVisible())
 
+    def test_xml_comparison(self):
+        p = self.page
+        files = [self.root/"Каталог.xml", self.root/"Новая редакция.xml"]
+        for file, price, count in zip(files, (120, 150), (4, 6)):
+            file.write_text(f'<Каталог>\n  <Товар код="101">\n    <Название>Блокнот</Название>\n'
+                            f'    <Цена>{price}</Цена>\n    <Количество>{count}</Количество>\n'
+                            '  </Товар>\n</Каталог>', encoding="utf-8")
+        p.pick(0, files)
+        self.during_job(p.start, "xml", p.loading)
+        self.assertFalse(self.errors)
+        self.assertEqual(len(p.changes), 2)
+        self.assertIn("/Каталог/Товар/Цена", p.kind.toolTip())
+        self.capture(self.window, "xml", ready=True)
+        other = self.root/"Текст.txt"
+        other.touch()
+        p.pick(0, [other])
+        self.assertTrue(self.errors.pop())
+        self.assertEqual(p.paths, files)
+        self.assertEqual(len(p.changes), 2)
+        files[1].write_bytes(b"<broken>")
+        p.pick(0, files)
+        self.during_job(p.start, "xml-error", p.loading)
+        self.assertIn("XML", self.errors.pop())
+        self.assertTrue(p.start.isEnabled())
+        self.assertFalse(p.bar.isVisible())
+
     def test_failed_comparison(self):
         p = self.page
         path = self.root/"Повреждённый.pdf"
@@ -116,11 +143,32 @@ class LoadingTests(unittest.TestCase):
         self.assertTrue(p.start.isEnabled())
         self.assertTrue(all(d.prompt.isVisible() for d in p.drops))
 
+    def test_convert_loading_and_error(self):
+        self.window.convert_link.click()
+        page = self.window.conversion
+        src = self.root/"Письмо.txt"
+        src.write_text("Тест 123", encoding="utf-8")
+        page.pick([src])
+        page.choices["pdf"][0].click()
+        with patch.object(QFileDialog, "getSaveFileName", return_value=("", "")) as chooser:
+            self.during_job(page.action, "conversion", page.loading)
+            self.assertTrue(page.result)
+            self.capture(self.window, "conversion", ready=True)
+            page.clear()
+            src.write_bytes(b"bad\x00file")
+            page.pick([src])
+            self.during_job(page.action, "conversion-error", page.loading)
+            self.assertTrue(self.errors)
+            self.assertTrue(page.action.isEnabled())
+            self.assertIsNone(page.result)
+            self.capture(self.window, "conversion-error", ready=True)
+            chooser.assert_called_once()
+
     def test_update_placeholders(self):
         c = self.window.updates
         c.installed = True
         c.source = self.root
-        panel = UpdateDialog(c)
+        panel = UpdatePage(c)
         self.addCleanup(panel.close)
         panel.show()
         c.busy = True

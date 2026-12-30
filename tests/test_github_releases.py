@@ -48,7 +48,7 @@ class GitHubTests(unittest.TestCase):
         self.assertEqual(req.get_method(), "GET")
         self.assertIsNone(req.data)
         self.assertFalse(req.has_header("Authorization"))
-        self.assertIn("DocHelper", req.get_header("User-agent"))
+        self.assertIn("Docami", req.get_header("User-agent"))
         self.assertEqual(timeout, 20)
         url = req.full_url
         self.urls.append(url)
@@ -65,7 +65,7 @@ class GitHubTests(unittest.TestCase):
 
     def test_beta_and_pinned_download(self):
         self.assertEqual(self.check(), self.release)
-        self.assertEqual(self.urls, ["https://api.github.com/repos/eweyone/DocHelper/releases?per_page=20",
+        self.assertEqual(self.urls, ["https://api.github.com/repos/eweyone/Docami/releases?per_page=20",
                                      self.base+"latest.json", self.base+"latest.sig"])
         self.item["tag_name"] = "v2"
         u.download(self.source, self.cache, self.release)

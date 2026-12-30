@@ -241,7 +241,7 @@ def compare_documents(first, second):
         except ReportError as exc:
             raise ReportError(f"Документ {i}. {exc}") from exc
         except ImportError as exc:
-            raise ReportError("Не установлен модуль просмотра PDF. Повторите установку DocHelper.") from exc
+            raise ReportError("Не установлен модуль просмотра PDF. Повторите установку Docami.") from exc
         except Exception as exc:
             raise ReportError(f"Документ {i}. Проверьте доступ, формат, целостность и защиту паролем.") from exc
     a, b = ([w.text for w in doc.words] for doc in docs)
