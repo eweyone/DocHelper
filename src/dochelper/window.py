@@ -10,6 +10,7 @@ from .document_view import DocumentComparison
 from .shell import BaseWindow
 from .update_view import UpdatePage
 from .widgets import box, button, icon, label, row
+from .winter import Winter
 
 
 class Window(BaseWindow):
@@ -67,6 +68,7 @@ class Window(BaseWindow):
 
     def create_pages(self):
         start = self.page()
+        self.winter = Winter(start.parentWidget())
         label(start, "Главная", "title")
         start.addSpacing(12)
         label(start, "Документы", "heading")

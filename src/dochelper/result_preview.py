@@ -7,7 +7,7 @@ from xml.etree import ElementTree as ET
 from zipfile import ZipFile
 
 from PySide6.QtCore import Qt
-from PySide6.QtGui import QImage, QPixmap
+from PySide6.QtGui import QColor, QImage, QPixmap
 from PySide6.QtWidgets import (QAbstractItemView, QDialog, QFileDialog, QLabel, QPlainTextEdit, QScrollArea,
                                QTableWidget, QTableWidgetItem, QSizePolicy)
 
@@ -29,6 +29,8 @@ class Page:
     content: QImage | str | list
     count: int = 1
     caption: str = ""
+    headers: tuple = ()
+    colors: list | None = None
 
 
 def table_preview(rows):
@@ -124,15 +126,24 @@ class PreviewDialog(QDialog):
             self.view.setEditTriggers(QAbstractItemView.NoEditTriggers)
             self.view.setAlternatingRowColors(True)
             self.view.setRowCount(len(page.content))
-            columns = max(map(len, page.content), default=0)
+            columns = len(page.headers) or max(map(len, page.content), default=0)
             self.view.setColumnCount(columns)
-            self.view.setHorizontalHeaderLabels([column_name(i+1) for i in range(columns)])
+            self.view.setHorizontalHeaderLabels(page.headers or [column_name(i+1) for i in range(columns)])
             for i, values in enumerate(page.content):
                 for j, text in enumerate(values):
-                    self.view.setItem(i, j, QTableWidgetItem(text))
+                    item = QTableWidgetItem(text)
+                    if page.colors and j in page.colors[i]:
+                        color = QColor(page.colors[i][j])
+                        color.setAlpha(43)
+                        item.setBackground(color)
+                    self.view.setItem(i, j, item)
             self.view.resizeColumnsToContents()
             for j in range(columns):
-                self.view.setColumnWidth(j, max(110, min(420, self.view.columnWidth(j))))
+                minimum = 48 if page.headers and j == 0 else 110
+                self.view.setColumnWidth(j, max(minimum, min(420, self.view.columnWidth(j))))
+            if page.headers:
+                self.view.verticalHeader().hide()
+                self.view.resizeRowsToContents()
         else:
             self.view = QPlainTextEdit()
             self.view.setReadOnly(True)

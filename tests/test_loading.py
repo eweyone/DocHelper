@@ -15,6 +15,7 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QFileDialog
 
 from dochelper.shell import Job
+from dochelper.change_info import STYLE
 from dochelper.update_view import UpdatePage
 from dochelper.updates import Release
 from dochelper.window import Window
@@ -40,7 +41,7 @@ class LoadingTests(unittest.TestCase):
             prefix = "ready-" if ready else "loading-"
             self.assertTrue(widget.grab().save(str(ROOT/"output"/(prefix+name+".png"))))
 
-    def during_job(self, button, name, skeleton):
+    def during_job(self, button, name, skeleton, widget=None):
         # Удерживаем только тестовый поток до снимка, затем выполняем настоящую операцию.
         release = Event()
         run = Job.run
@@ -56,7 +57,7 @@ class LoadingTests(unittest.TestCase):
                 self.assertTrue(skeleton.isVisible())
                 self.assertTrue(skeleton.timer.isActive())
                 self.assertFalse(self.window.pages.isEnabled())
-                self.capture(self.window, name)
+                self.capture(widget or self.window, name)
                 if skeleton is self.page.loading:
                     for width, height in ((900,590), (1150,800)):
                         self.window.resize(width, height)
@@ -205,6 +206,95 @@ class LoadingTests(unittest.TestCase):
         self.assertTrue(p.action.isEnabled())
         self.assertFalse(p.displayed.isChecked())
 
+    def test_comparison_export_dialog(self):
+        first, second = self.root/"Было.txt", self.root/"Стало.txt"
+        first.write_text("Цена 100\nСрок 10\nГород", encoding="utf-8")
+        second.write_text("Цена 120\nСрок  10\nГород", encoding="utf-8")
+        p = self.page
+        self.window.resize(900, 590)
+        p.pick(0, [first, second])
+        self.assertFalse(p.results.isVisible())
+        p.start.click()
+        wait(self.window)
+        self.assertEqual(len(p.changes), 2)
+        p.bar.filters[STYLE].click()
+        self.assertEqual(len(p.changes), 1)
+        for dark in (True, False):
+            self.window.appearance.choose(dark)
+            QTest.qWait(310)
+            p.results.click()
+            dialog = p.export_dialog
+            QApplication.processEvents()
+            self.assertEqual(dialog.formats.active, {".xlsx", ".pdf", ".html"})
+            for ext, (art, caption) in dialog.formats.icons.items():
+                self.assertTrue(caption.isVisible())
+                self.assertLessEqual(caption.geometry().bottom(), dialog.formats.buttons[ext].height())
+                self.assertFalse(art.pixmap().isNull())
+            self.capture(dialog, "options-dark" if dark else "options-light", ready=True)
+            if dark:
+                dialog.reject()
+        with TemporaryDirectory() as destination, patch.object(QFileDialog, "getSaveFileName") as chooser:
+            dialog.visible.click()
+            self.during_job(dialog.action, "comparison-export", dialog.loading, dialog)
+            self.assertFalse(self.errors)
+            chooser.assert_not_called()
+            preview = dialog.preview
+            self.assertTrue(preview.isVisible())
+            self.assertEqual(preview.view.rowCount(), 1)
+            self.capture(preview, "comparison-export", ready=True)
+            preview.back.click()
+            dialog.visible.click()
+            dialog.fragments.click()
+            dialog.formats.buttons[".xlsx"].click()
+            dialog.action.click()
+            wait(self.window)
+            self.assertEqual(dialog.preview.view.rowCount(), 2)
+            self.assertEqual(dialog.preview.view.columnCount(), 4)
+            dialog.preview.back.click()
+            with patch("dochelper.export_view.write_comparison", side_effect=OSError("test")):
+                self.during_job(dialog.action, "comparison-export-error", dialog.loading, dialog)
+                self.assertTrue(self.errors.pop())
+                self.assertTrue(dialog.action.isEnabled())
+                self.assertIsNone(dialog.temp)
+            dialog.formats.buttons[".pdf"].click()
+            dialog.action.click()
+            wait(self.window)
+            self.assertIsNotNone(dialog.preview.picture)
+            chooser.return_value = "", ""
+            dialog.preview.save.click()
+            self.assertEqual(Path(chooser.call_args.args[2]).parent, self.root)
+            target = Path(destination)/"Сравнение.pdf"
+            chooser.return_value = str(target), ""
+            dialog.preview.save.click()
+            wait(self.window)
+            self.assertTrue(target.read_bytes().startswith(b"%PDF-"))
+            self.assertEqual(len(p.changes), 1)
+            self.assertFalse(self.errors)
+        p.clear()
+        self.assertFalse(p.results.isVisible())
+
+    def test_winter_visibility_and_preferences(self):
+        w = self.window
+        self.assertFalse(w.winter.timer.isActive())
+        w.home.click()
+        QApplication.processEvents()
+        self.assertTrue(w.winter.timer.isActive())
+        image = w.winter.grab().toImage()
+        QTest.qWait(220)
+        self.assertNotEqual(w.winter.grab().toImage(), image)
+        w.compare_link.click()
+        self.assertFalse(w.winter.timer.isActive())
+        w.open_settings()
+        w.appearance.winter.click()
+        w.home.click()
+        self.assertFalse(w.winter.isVisible())
+        w.settings.sync()
+        other = Window(self.root, restore=False)
+        self.addCleanup(other.close)
+        other.show()
+        self.assertFalse(other.winter.isVisible())
+        self.assertFalse(other.appearance.winter.isChecked())
+
     def test_pdf_layout_and_scan_error(self):
         source = pdf(self.root/"Скан.pdf", [""])
         self.window.convert_link.click()
@@ -244,8 +334,8 @@ class LoadingTests(unittest.TestCase):
         left, right = p.views
         bars = [v.verticalScrollBar() for v in p.views]
         self.assertEqual(len(left.slots), 4)
-        for zoom in (0, 2):
-            p.scale.setCurrentIndex(zoom)
+        for zoom in (1, 1.5):
+            p.scale.setCurrentIndex(p.scale.findData(zoom))
             QApplication.processEvents()
             self.assertLessEqual(abs(bars[0].maximum()-bars[1].maximum()), 1)
             for n, shorter in enumerate((left, right)):
@@ -259,7 +349,7 @@ class LoadingTests(unittest.TestCase):
                 self.assertLess(edge, shorter.viewport().height())
                 bars[1-n].setValue(y+45)
                 self.assertAlmostEqual(bottom(), edge, delta=1)
-                if not n and zoom == 0:
+                if not n and zoom == 1:
                     self.capture(self.window, "scroll", ready=True)
                 bars[n].setValue(round(shorter.slots[n+1].top()*scale))
                 for view in p.views:

@@ -2,7 +2,7 @@
 
 from PySide6.QtCore import Qt, QRectF
 from PySide6.QtGui import QColor, QFont, QPainter, QPainterPath, QPixmap
-from PySide6.QtWidgets import QLabel, QSizePolicy, QWidget
+from PySide6.QtWidgets import QButtonGroup, QLabel, QPushButton, QSizePolicy, QWidget
 
 from dochelper.widgets import Drop, box, button, icon, label, row
 
@@ -26,7 +26,8 @@ def file_icon(ext, size, enabled=True):
     """Формат читается по надписи даже без цвета."""
     ext = family(ext)
     color = {".docx":"#285bc6", ".pdf":"#ca3544", ".xlsx":"#158057", ".txt":"#62728a",
-             ".png":"#7653b6", ".jpg":"#bb5330", ".jpeg":"#bb5330", ".csv":"#087a76", ".xml":"#9751aa", ".zip":"#986525"}[ext]
+             ".png":"#7653b6", ".jpg":"#bb5330", ".jpeg":"#bb5330", ".csv":"#087a76", ".xml":"#9751aa",
+             ".html":"#405bd0", ".zip":"#986525"}[ext]
     color = QColor(color if enabled else "#8995ab")
     image = QPixmap(size*2, size*2)
     image.setDevicePixelRatio(2)
@@ -76,15 +77,33 @@ def format_list(options):
 class FormatStrip(QWidget):
     """Все значки остаются на месте. Активные форматы задаёт текущий сценарий."""
 
-    def __init__(self, names, captions=True):
+    def __init__(self, names, captions=True, *, selectable=False):
         super().__init__()
         self.icons = {}
+        self.buttons = {}
         self.active = set(names)
-        self.setMaximumWidth(len(names)*76)
-        strip = box(self, True, gap=0)
+        if selectable:
+            self.group = QButtonGroup(self)
+            self.setFixedHeight(100)
+        else:
+            self.setMaximumWidth(len(names)*76)
+        strip = box(self, True, gap=10 if selectable else 0)
         for ext, name in names.items():
-            column = box(gap=5)
-            strip.addLayout(column, 1)
+            if selectable:
+                choice = QPushButton()
+                choice.setObjectName("choice")
+                choice.setAccessibleName(name)
+                choice.setCursor(Qt.PointingHandCursor)
+                choice.setCheckable(True)
+                choice.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
+                choice.setAutoDefault(False)
+                self.group.addButton(choice)
+                self.buttons[ext] = choice
+                strip.addWidget(choice, 1)
+                column = box(choice, pad=8, gap=4)
+            else:
+                column = box(gap=5)
+                strip.addLayout(column, 1)
             art = label(column, "")
             art.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
             art.setFixedHeight(52)
@@ -94,6 +113,9 @@ class FormatStrip(QWidget):
             caption.setAlignment(Qt.AlignCenter)
             caption.setProperty("format", name)
             caption.setVisible(captions)
+            if selectable:
+                for item in (art, caption):
+                    item.setAttribute(Qt.WA_TransparentForMouseEvents)
             self.icons[ext] = art, caption
 
     def display(self, options):
@@ -108,6 +130,8 @@ class FormatStrip(QWidget):
         size = min(52, max(24, self.width()//len(self.icons)-2))
         for ext, (art, caption) in self.icons.items():
             enabled = ext in self.active
+            if ext in self.buttons:
+                self.buttons[ext].setEnabled(enabled)
             art.setPixmap(file_icon(ext, size, enabled))
             art.setToolTip(caption.text() + ("" if enabled else " · недоступно"))
             caption.setEnabled(enabled)

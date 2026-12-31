@@ -203,15 +203,23 @@ class Preview(QGraphicsView):
             change = self.changes[index]
             missing = change.missing_side == self.side
             color = QColor(BLUE if missing else change.info.color(self.side, caret))
-            pen = QPen(color.darker(115), 2 if active else 1)
+            outline = color.darker(110)
+            outline.setAlpha(190 if active else 96)
+            pen = QPen(outline, 1)
             if missing:
                 pen.setStyle(Qt.DashLine)
             pen.setCosmetic(True)
             painter.setPen(pen)
             if not change.areas or rect.width()*rect.height() < page.width()*page.height()*0.10:
-                color.setAlpha(220 if caret else 24 if change.areas else 77 if active else 42)
+                color.setAlpha(210 if caret else 24 if change.areas else 62 if active else 36)
                 painter.fillRect(rect, color)
-            painter.drawRect(rect.adjusted(1,1,-1,-1))
+            if not caret:
+                # На мелком тексте рамка съедает верх и низ букв.
+                if not change.areas and rect.height()*self.transform().m22() < 14:
+                    if active:
+                        painter.drawLine(rect.bottomLeft(), rect.bottomRight())
+                else:
+                    painter.drawRect(rect)
             if active and change.captions:
                 painter.save()
                 font = painter.font()

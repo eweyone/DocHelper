@@ -13,6 +13,7 @@ from .document_diff import compare_documents
 from .document_menu import EXCEL, TEXT, XML, GRID_PAIRS, FORMATS, DocumentDrop, compatible, family, format_list, pair_title
 from .grid_diff import compare_sheets, compare_lines
 from .grid_view import ParallelView
+from .export_view import ExportDialog
 from .xml_diff import compare_xml
 from .loading import ComparisonSkeleton, Meter
 from .pdf_copy import prepare_copy
@@ -33,6 +34,9 @@ class DocumentComparison:
         layout.setSpacing(6)
         heading = row(layout)
         self.title = label(heading, "", "title", weight=1)
+        self.results = button(heading, "Экспорт", self.export_results, "link", "download")
+        self.results.setToolTip("Сохранить результаты сравнения в HTML, Excel или PDF")
+        self.export_dialog = None
         self.export = button(heading, "PDF в Word", self.export_pdf, "link")
         self.pdf_preview = self.pdf_temp = None
         self.saving = Meter()
@@ -61,7 +65,10 @@ class DocumentComparison:
         self.resize_timer.timeout.connect(self.rescale)
         tools.addWidget(self.sync)
         self.scale = QComboBox()
-        self.scale.addItems(["По ширине", "125 %", "150 %", "175 %", "200 %", "250 %"])
+        for percent in (50, 67, 75, 90, 100, 125, 150, 175, 200, 250):
+            self.scale.addItem("По ширине" if percent == 100 else f"{percent} %", percent/100)
+        self.scale.setCurrentIndex(self.scale.findData(1.0))
+        self.scale.setAccessibleName("Масштаб сравнения")
         self.scale.setMinimumWidth(128)
         tools.addWidget(self.scale)
         self.scale.currentIndexChanged.connect(self.rescale)
@@ -156,6 +163,7 @@ class DocumentComparison:
         self.files.setSpacing(12 if ready else 18)
         self.title.setText(pair_title(self.pair) if ready else "Сравнение документов")
         self.export.setVisible(ready and len(set(self.pair)) == 2)
+        self.results.setVisible(ready)
         self.bar.setVisible(ready)
         self.intro.setVisible(not ready)
         for i in range(self.tools.count()):
@@ -165,6 +173,13 @@ class DocumentComparison:
             self.views[side].setVisible(ready and self.pair not in GRID_PAIRS)
         layout.setStretchFactor(self.files, int(not ready))
         layout.setStretchFactor(self.panes, int(ready))
+
+    def export_results(self):
+        if self.window.job:
+            return
+        self.export_dialog = ExportDialog(self)
+        self.export_dialog.setAttribute(Qt.WA_DeleteOnClose)
+        self.export_dialog.open()
 
     def clear_export(self):
         if self.pdf_preview:
@@ -401,6 +416,14 @@ class DocumentComparison:
             return
         left, right = self.views
         bars = [v.verticalScrollBar() for v in self.views]
+        change = self.changes[self.index]
+        if change.areas and change.info.category == STRUCTURE:
+            # Для изменения целого листа его верх важнее центра разновысоких страниц.
+            n = max(page for page, _ in change.areas)
+            top = round(left.slots[n].top()*left.transform().m22())
+            for bar in bars:
+                bar.setValue(top)
+            return
         # При переходе к далёким фрагментам оставляем обе отметки в поле зрения.
         if abs(bars[0].value()-bars[1].value()) < min(left.viewport().height(), right.viewport().height())*0.8:
             middle = round((bars[0].value()+bars[1].value())/2)
@@ -429,7 +452,7 @@ class DocumentComparison:
             return
         self.syncing = True
         for view in self.views:
-            view.zoom = (1,1.25,1.5,1.75,2,2.5)[self.scale.currentIndex()]
+            view.zoom = self.scale.currentData()
             view.rescale()
         self.align_targets()
         self.syncing = False

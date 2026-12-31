@@ -113,7 +113,14 @@ class Appearance(QWidget):
             mark = label(bottom, "", "accent")
             self.choices.append((tile, picture, mark))
         label(card, "При ручном выборе темы синхронизация с Windows отключится.", "sub", True)
+        enabled = settings.value("theme/winter", True, type=bool)
+        self.winter = Switch(card, "Снег и гирлянда на главной", enabled, self.set_winter)
+        window.winter.setVisible(enabled)
         layout.addStretch()
+
+    def set_winter(self, enabled):
+        self.owner.settings.setValue("theme/winter", enabled)
+        self.owner.winter.setVisible(enabled)
 
     def system_dark(self):
         return self.hints.colorScheme() == Qt.ColorScheme.Dark

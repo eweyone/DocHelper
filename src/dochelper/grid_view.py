@@ -112,8 +112,12 @@ class GridDelegate(QStyledItemDelegate):
             if dark:
                 color = color.lighter(155)
             active = model.active == pos
-            painter.setPen(QPen(color.darker(110),2 if active else 1))
-            color.setAlpha(70 if active else 36)
+            outline = color.darker(110)
+            outline.setAlpha(195 if active else 100)
+            pen = QPen(outline, 1)
+            pen.setCosmetic(True)
+            painter.setPen(pen)
+            color.setAlpha(58 if active else 32)
             painter.fillRect(rect,color)
             painter.drawRect(rect.adjusted(1,1,-1,-1))
         painter.restore()
@@ -133,7 +137,8 @@ class GridTable(QTableView):
             self.setColumnWidth(0, max(width, self.text_width))
         else:
             count = self.model().columnCount()
-            size = max(73, width // count) if self.factor == 1 else round(112 * self.factor)
+            base = max(73, width // count) if self.factor <= 1 else 112
+            size = round(base * self.factor)
             self.horizontalHeader().setDefaultSectionSize(size)
 
     def apply_layout(self, reveal):
@@ -309,7 +314,7 @@ class ParallelView:
         if not self.result or self.tab<0:
             return
         sheet = self.result.sheets[self.tab]
-        factor = (1, 1.25, 1.5, 1.75, 2, 2.5)[self.page.scale.currentIndex()]
+        factor = self.page.scale.currentData()
         text_width = 0
         if sheet.line_numbers is not None:
             text_width = max((len(cell.text.expandtabs(4)) for cells in sheet.cells

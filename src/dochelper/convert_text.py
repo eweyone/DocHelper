@@ -35,9 +35,12 @@ def package(target, parts, links):
             book.writestr(name, xml)
             types.append(f'<Override PartName="/{name}" ContentType="application/vnd.openxmlformats-officedocument.{kind}+xml"/>')
         book.writestr("[Content_Types].xml", "".join(types)+"</Types>")
+        relationships = {}
         for name, kind, dest in links:
-            book.writestr(name, f'<Relationships xmlns="{PACKAGE}"><Relationship Id="rId1" '
-                          f'Type="{OFFICE}/{kind}" Target="{dest}"/></Relationships>')
+            items = relationships.setdefault(name, [])
+            items.append(f'<Relationship Id="rId{len(items)+1}" Type="{OFFICE}/{kind}" Target="{dest}"/>')
+        for name, items in relationships.items():
+            book.writestr(name, f'<Relationships xmlns="{PACKAGE}">{"".join(items)}</Relationships>')
 
 
 def text_to_word(text, target):

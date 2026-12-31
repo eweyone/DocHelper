@@ -123,7 +123,7 @@ class ComparisonSkeleton(Skeleton):
     def draw(self, p):
         page = self.page
         background = QColor("#101622" if self.dark else "#f4f6fb")
-        for button in (page.export, page.reset, page.start):
+        for button in (page.results, page.export, page.reset, page.start):
             if button.isVisible():
                 rect = button.geometry()
                 p.fillRect(rect, background)

@@ -256,3 +256,19 @@ class Documents(unittest.TestCase):
         self.assertIsNone(page.views[1].document)
         page.clear()
         self.assertFalse(page.start.isEnabled())
+
+    def test_zoom_below_width_and_hit_testing(self):
+        a = word(self.root/"first.docx", ["Срок 10 дней"])
+        b = word(self.root/"second.docx", ["Срок 15 дней"])
+        page = self.open_comparison()
+        page.pick(0, [a, b])
+        page.run()
+        wait(page.window)
+        self.assertEqual(page.scale.currentData(), 1)
+        for zoom in (.9, .75, .67, .5):
+            page.scale.setCurrentIndex(page.scale.findData(zoom))
+            app.processEvents()
+            for view in page.views:
+                self.assertEqual(view.zoom, zoom)
+                self.assertEqual(view.horizontalScrollBar().maximum(), 0)
+                self.assertEqual(view.hit(view.mapFromScene(view.targets[0])), 0)

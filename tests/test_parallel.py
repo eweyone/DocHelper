@@ -206,6 +206,17 @@ class ParallelTests(unittest.TestCase):
         self.assertIsNone(page.parallel.result)
         self.assertEqual(page.paths, [None,None])
 
+    def test_small_grid_zoom(self):
+        page = self.start(EXCEL, [self.x, self.y])
+        table = page.parallel.tables[0]
+        initial = table.columnWidth(0), table.rowHeight(0)
+        page.scale.setCurrentIndex(page.scale.findData(.5))
+        self.assertEqual(table.factor, .5)
+        self.assertLess(table.columnWidth(0), initial[0])
+        self.assertLess(table.rowHeight(0), initial[1])
+        page.next.click()
+        self.assertEqual(page.index, 1)
+
     def test_many_sheets_and_details(self):
         names = [f"Подразделение № {n}" for n in range(25)]
         book(self.x, {name:[{"A":"Сохранилось","B":("1+2",3)}] for name in names})
