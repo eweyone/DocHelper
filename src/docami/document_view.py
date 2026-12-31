@@ -20,7 +20,7 @@ from .pdf_copy import prepare_copy
 from .result_preview import PreviewDialog, read_page
 from .conversion import Result
 from . import NAME
-from dochelper.widgets import button, label, row
+from docami.widgets import button, label, row
 
 
 class DocumentComparison:

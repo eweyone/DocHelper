@@ -12,14 +12,14 @@ from PySide6.QtGui import QHelpEvent, QFont, QImage, QPainter, QPdfWriter
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QToolTip, QCheckBox, QPushButton
 
-from dochelper.change_info import STYLE, CONTENT, STRUCTURE, MIXED, REVIEW
-from dochelper.document_diff import compare_documents, W
-from dochelper.document_menu import PAIRS, EXCEL, TEXT
-from dochelper.grid_diff import compare_sheets, compare_lines
-from dochelper.window import Window
-from dochelper.word_preview import word_pdf
-from dochelper.pdf_copy import write_copy
-from dochelper.files import ReportError
+from docami.change_info import STYLE, CONTENT, STRUCTURE, MIXED, REVIEW
+from docami.document_diff import compare_documents, W
+from docami.document_menu import PAIRS, EXCEL, TEXT
+from docami.grid_diff import compare_sheets, compare_lines
+from docami.window import Window
+from docami.word_preview import word_pdf
+from docami.pdf_copy import write_copy
+from docami.files import ReportError
 from ui_helpers import ROOT, wait
 from test_documents import setUpModule, word, pdf
 from test_parallel import book, REL, PACKAGE

@@ -13,7 +13,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 import publisher as p
 import release_draft as draft
-from dochelper.history import releases
+from docami.history import releases
 
 
 class DraftTests(unittest.TestCase):

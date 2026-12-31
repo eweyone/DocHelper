@@ -11,7 +11,7 @@ from urllib.error import HTTPError, URLError
 from urllib.request import Request
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-from dochelper import github_releases as gh, updates as u
+from docami import github_releases as gh, updates as u
 
 
 class Response(BytesIO):

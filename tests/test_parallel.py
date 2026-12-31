@@ -10,13 +10,13 @@ from zipfile import ZipFile, ZIP_DEFLATED
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QPlainTextEdit
-from dochelper.change_info import STRUCTURE
-from dochelper.compare import compare
-from dochelper.document_menu import EXCEL, TEXT
-from dochelper.grid_diff import compare_lines, compare_sheets
-from dochelper.window import Window
-from dochelper.files import ReportError
-from dochelper.xlsx import MAIN
+from docami.change_info import STRUCTURE
+from docami.compare import compare
+from docami.document_menu import EXCEL, TEXT
+from docami.grid_diff import compare_lines, compare_sheets
+from docami.window import Window
+from docami.files import ReportError
+from docami.xlsx import MAIN
 from ui_helpers import ROOT, drop, wait
 from test_documents import setUpModule
 
@@ -128,7 +128,7 @@ class ParallelTests(unittest.TestCase):
         QApplication.processEvents()
         self.assertFalse(self.errors, self.errors)
         self.assertEqual(w.pages.currentWidget().horizontalScrollBar().maximum(), 0)
-        if os.getenv("DOCHELPER_SCREENSHOTS"):
+        if os.getenv("DOCAMI_SCREENSHOTS"):
             w.grab().save(str(ROOT/"output"/("parallel"+pair[0]+".png")))
         return p
 

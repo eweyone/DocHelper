@@ -170,12 +170,12 @@ class Preview(QGraphicsView):
         y = self.mapFromScene(0, top).y()
         end = self.mapFromScene(slot.bottomLeft()).y()
         if end-max(y, 0) >= 27:
-            painter.setPen(QColor("#c1cee5" if self.window().property("dark") else "#44536e"))
+            painter.setPen(QColor("#d0d0d0" if self.window().property("dark") else "#44536e"))
             painter.drawText(0, max(y, 0), self.viewport().width(), 27, Qt.AlignCenter, caption)
         painter.restore()
 
     def drawBackground(self, painter, region):
-        painter.fillRect(region, QColor("#263349" if self.window().property("dark") else "#e4e9f2"))
+        painter.fillRect(region, QColor("#303030" if self.window().property("dark") else "#e4e9f2"))
         painter.setRenderHint(QPainter.SmoothPixmapTransform)
         for n, slot in enumerate(self.slots):
             if not slot.intersects(region):
@@ -198,9 +198,15 @@ class Preview(QGraphicsView):
             painter.restore()
 
     def draw_marks(self, painter, n, page):
+        bands = {}
         for index, rect, caret in self.marks[n]:
             active = index == self.active
             change = self.changes[index]
+            if change.captions:
+                # Несколько вариантов колонтитула могут занимать одно и то же поле.
+                key = rect.getRect()
+                if key not in bands or active:
+                    bands[key] = (rect, change.captions[self.side])
             missing = change.missing_side == self.side
             color = QColor(BLUE if missing else change.info.color(self.side, caret))
             outline = color.darker(110)
@@ -220,12 +226,13 @@ class Preview(QGraphicsView):
                         painter.drawLine(rect.bottomLeft(), rect.bottomRight())
                 else:
                     painter.drawRect(rect)
-            if active and change.captions:
-                painter.save()
-                font = painter.font()
-                font.setPixelSize(max(1, round(min(rect.height()*.64, 13/self.transform().m22()))))
-                painter.setFont(font)
-                text = " ".join(change.captions[self.side].split())
-                text = painter.fontMetrics().elidedText(text, Qt.ElideRight, int(rect.width()*.94))
-                painter.drawText(rect, Qt.AlignCenter, text)
-                painter.restore()
+        for rect, caption in bands.values():
+            painter.save()
+            painter.setPen(QColor("#303030"))
+            font = painter.font()
+            font.setPixelSize(max(1, round(min(rect.height()*.64, 13/self.transform().m22()))))
+            painter.setFont(font)
+            text = " ".join(caption.split())
+            text = painter.fontMetrics().elidedText(text, Qt.ElideRight, int(rect.width()*.94))
+            painter.drawText(rect, Qt.AlignCenter, text)
+            painter.restore()

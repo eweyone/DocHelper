@@ -41,7 +41,7 @@ class Skeleton(QWidget):
             x = self.clock.elapsed() % 1600 / 1600 * (self.width() + span) - span
             brush = QLinearGradient(x, 0, x + span, span * .12)
             self.dark = self.window().property("dark")
-            base, shine = ("#303e56", "#485a78") if self.dark else ("#dce4f4", "#f1f5ff")
+            base, shine = ("#363636", "#505050") if self.dark else ("#dce4f4", "#f1f5ff")
             for pos, color in ((0, base), (.5, shine), (1, base)):
                 brush.setColorAt(pos, QColor(color))
             p.setBrush(brush)
@@ -78,21 +78,21 @@ class Meter(Skeleton):
             else:
                 detail = f"{unit}   {done} из {total}"
         width = self.width()
-        accent = QColor("#98adff" if self.dark else "#405bd0")
+        accent = QColor("#efefef" if self.dark else "#405bd0")
         p.save()
-        p.setPen(QColor("#c6d1e4" if self.dark else "#52637d"))
+        p.setPen(QColor("#d4d4d4" if self.dark else "#52637d"))
         p.drawText(0, 38, width, 19, Qt.AlignVCenter, detail)
         font = p.font()
         font.setWeight(font.Weight.DemiBold)
         p.setFont(font)
-        p.setPen(QColor("#edf2fb" if self.dark else "#19243b"))
+        p.setPen(QColor("#f0f0f0" if self.dark else "#19243b"))
         p.drawText(0, 0, width-54, 21, Qt.AlignVCenter, p.fontMetrics().elidedText(title, Qt.ElideRight, width-54))
         if total:
             p.setPen(accent)
             p.drawText(0, 0, width, 21, Qt.AlignRight | Qt.AlignVCenter, f"{100*done//total} %")
         p.restore()
         if total:
-            p.setBrush(QColor("#334158" if self.dark else "#e4e9f8"))
+            p.setBrush(QColor("#424242" if self.dark else "#e4e9f8"))
         block(p, 0, 27, width, 6, 3)
         if total and done:
             p.setBrush(accent)
@@ -122,7 +122,7 @@ class ComparisonSkeleton(Skeleton):
 
     def draw(self, p):
         page = self.page
-        background = QColor("#101622" if self.dark else "#f4f6fb")
+        background = QColor("#1e1e1e" if self.dark else "#f4f6fb")
         for button in (page.results, page.export, page.reset, page.start):
             if button.isVisible():
                 rect = button.geometry()
@@ -140,7 +140,7 @@ class ComparisonSkeleton(Skeleton):
 
         bar = page.bar
         p.save()
-        p.setBrush(QColor("#1c2535" if self.dark else "white"))
+        p.setBrush(QColor("#252525" if self.dark else "white"))
         block(p, bar.x()+2, bar.y()+2, bar.width()-4, bar.height()-4, 10)
         p.restore()
         self.meter.setGeometry(bar.x()+14, bar.geometry().center().y()-29, bar.width()-28, 58)
@@ -159,8 +159,8 @@ class ComparisonSkeleton(Skeleton):
             p.restore()
 
     def document(self, p, w, h, side):
-        p.fillRect(0, 0, w, h, QColor("#263349" if self.dark else "#e4e9f2"))
-        p.fillRect(1, 1, w-10, h, QColor("#1c2535" if self.dark else "white"))
+        p.fillRect(0, 0, w, h, QColor("#303030" if self.dark else "#e4e9f2"))
+        p.fillRect(1, 1, w-10, h, QColor("#252525" if self.dark else "white"))
         margin = round(w*.09)
         width = w-2*margin-10
         block(p, margin, 32, width*.52, 18)
@@ -180,14 +180,14 @@ class ComparisonSkeleton(Skeleton):
                 for i in range(3):
                     block(p, i*93, h+6, 87, 30)
         p.setClipRect(0, 0, w, h)
-        p.fillRect(0, 0, w, h, QColor("#1c2535" if self.dark else "white"))
-        p.fillRect(0, 0, 42, h, QColor("#263349" if self.dark else "#edf1fa"))
+        p.fillRect(0, 0, w, h, QColor("#252525" if self.dark else "white"))
+        p.fillRect(0, 0, 42, h, QColor("#303030" if self.dark else "#edf1fa"))
         header = 28 if sheet else 0
         columns = max(3, (w-42)//104) if sheet else 1
         width = (w-42)/columns
-        line = QColor("#334055" if self.dark else "#e7ebf3")
+        line = QColor("#383838" if self.dark else "#e7ebf3")
         if sheet:
-            p.fillRect(0, 0, w, header, QColor("#263349" if self.dark else "#edf1fa"))
+            p.fillRect(0, 0, w, header, QColor("#303030" if self.dark else "#edf1fa"))
             for col in range(columns):
                 block(p, 42+(col+.5)*width-10, 9, 20, 10)
                 p.fillRect(round(42+col*width), 0, 1, h, line)

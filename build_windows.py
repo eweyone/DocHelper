@@ -10,20 +10,20 @@ from PyInstaller.archive.readers import CArchiveReader
 
 ROOT = Path(__file__).resolve().parent
 sys.path.insert(0,str(ROOT/"src"))
-from dochelper import __version__, __windows_version__, PROFILE, NAME, ASSETS, CHANGELOG
-from dochelper.history import releases
+from docami import __version__, __windows_version__, PROFILE, NAME, ASSETS, CHANGELOG
+from docami.history import releases
 from publisher import DIST, RECEIPT, PUBLIC_KEY, record_build
 
 CONFIG = ("update.pub",)
 ALLOWED_MODULES = sys.stdlib_module_names | {
-    "dochelper", "olefile", "_pyi_rth_utils", "PySide6", "shiboken6", "cryptography",
+    "docami", "olefile", "_pyi_rth_utils", "PySide6", "shiboken6", "cryptography",
     "pypdfium2", "pypdfium2_cfg", "pypdfium2_raw",
 }
 
 
 def check_modules(modules):
     roots = {item.split(".")[0] for item in modules}
-    if "dochelper" not in roots or roots - ALLOWED_MODULES:
+    if "docami" not in roots or roots - ALLOWED_MODULES:
         raise RuntimeError("Неверный состав модулей продукта.")
 
 

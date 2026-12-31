@@ -18,6 +18,8 @@
 
 При переносе страниц PDF в DOCX PDFium рисует каждую страницу отдельно, Qt кодирует её в PNG. Для импорта CSV и чтения связей колонтитулов в DOCX используются модули csv, zipfile и xml.etree.ElementTree из стандартной библиотеки Python. Форматы чисел и дат Excel обрабатываются внутри Docami.
 
+Для регистрации в списке приложений используется стандартный модуль Python winreg и [поля записи удаления Windows](https://learn.microsoft.com/windows/win32/msi/uninstall-registry-key). Установщик работает в профиле текущего пользователя. При удалении Windows PowerShell запускает временную копию программы и убирает её после выхода. Закрытие основного окна выполняется через локальный канал Qt Network.
+
 Для создания черновика выпуска издатель использует [GitHub CLI](https://github.com/cli/cli) (MIT). Утилита устанавливается отдельно и не входит в EXE.
 
 - Python 3.13, Python Software Foundation, PSF License. https://docs.python.org/3/license.html

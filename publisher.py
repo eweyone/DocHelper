@@ -16,11 +16,15 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 PROJECT = Path(__file__).resolve().parent
 sys.path.insert(0, str(PROJECT / "src"))
-from dochelper import __version__, windows_version, PROFILE, PRODUCT
-from dochelper.updates import (PUBLIC_KEY, Release, digest, metadata, atomic,
+from docami import __version__, windows_version, PRODUCT
+from docami.updates import (PUBLIC_KEY, Release, digest, metadata, atomic,
                                validate_file, MAX_METADATA, verify)
 
-HOME = Path(os.environ["LOCALAPPDATA"]) / "DocHelperPublisher"
+LOCAL = Path(os.environ["LOCALAPPDATA"])
+HOME = LOCAL / "DocamiPublisher"
+# Не перемещаем и не заменяем существующий ключ издателя.
+if not (HOME / "signing.dpapi").exists() and (LOCAL / "DocHelperPublisher" / "signing.dpapi").is_file():
+    HOME = LOCAL / "DocHelperPublisher"
 PRIVATE = HOME / "signing.dpapi"
 DIST = PROJECT / "dist"
 OUT = DIST / "transfer"
@@ -161,7 +165,7 @@ def prepare(rollback=False, *, reuse=False):
                           f"Владелец рекомендует вернуться с {latest.version} на {old.version}.",
                           latest.version)
     else:
-        from dochelper.history import releases
+        from docami.history import releases
         if not RECEIPT.is_file():
             raise ValueError("Сначала выполните build.bat.")
         info = json.loads(RECEIPT.read_bytes())

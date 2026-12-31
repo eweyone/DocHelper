@@ -6,11 +6,11 @@ import unittest
 from test_documents import setUpModule, word
 from test_parallel import book
 from ui_helpers import ROOT
-from dochelper.document_diff import compare_documents
-from dochelper.document_menu import PAIRS, EXCEL, TEXT, XML
-from dochelper.grid_diff import compare_lines, compare_sheets
-from dochelper.word_preview import word_pdf
-from dochelper.xml_diff import compare_xml
+from docami.document_diff import compare_documents
+from docami.document_menu import PAIRS, EXCEL, TEXT, XML
+from docami.grid_diff import compare_lines, compare_sheets
+from docami.word_preview import word_pdf
+from docami.xml_diff import compare_xml
 
 
 def version(folder, number):

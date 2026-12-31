@@ -7,10 +7,10 @@ import re
 from xml.etree.ElementTree import ParseError
 from zipfile import BadZipFile, ZipFile
 
-from dochelper.files import ReportError
-from dochelper.files import checked_paths
-from dochelper.files import address
-from dochelper.compare import Reader, compare_readers, show, MISSING, VISIBILITY
+from docami.files import ReportError
+from docami.files import checked_paths
+from docami.files import address
+from docami.compare import Reader, compare_readers, show, MISSING, VISIBILITY
 from .progress import report
 from .change_info import Info, STYLE, STRUCTURE, MIXED, REVIEW, CONTENT, combine, properties
 from .excel_styles import Layout, Style, Styles, formatted

@@ -6,8 +6,8 @@ import re
 from xml.etree import ElementTree as ET
 
 from PySide6.QtGui import QColor
-from dochelper.xlsx import child, elements
-from dochelper.compare import show
+from docami.xlsx import child, elements
+from docami.compare import show
 
 BUILTIN = {0:"General", 1:"0", 2:"0.00", 3:"#,##0", 4:"#,##0.00", 9:"0%", 10:"0.00%",
            11:"0.00E+00", 14:"dd.mm.yyyy", 15:"d-mmm-yy", 16:"d-mmm", 17:"mmm-yy",

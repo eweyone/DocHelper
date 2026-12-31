@@ -13,7 +13,7 @@ from PySide6.QtWidgets import QApplication, QMessageBox
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
-from dochelper import github_releases as github, installer, updates, __version__
+from docami import github_releases as github, installer, updates, __version__
 import main as entry
 
 
@@ -39,7 +39,8 @@ def managed_window(home, source, target):
     with (patch.object(sys, "frozen", True, create=True), patch.object(sys, "executable", str(target)),
           patch.object(sys, "argv", [str(target), "--updated", token]),
           patch.object(entry, "QApplication", return_value=app),
-          patch.object(entry, "QStandardPaths") as paths, patch("dochelper.shell.QStandardPaths", paths),
+          patch.object(entry.windows_brand, "refresh"), patch.object(entry.windows_registration, "refresh"),
+          patch.object(entry, "QStandardPaths") as paths, patch("docami.shell.QStandardPaths", paths),
           patch.object(updates, "source_path", return_value=source)):
         paths.writableLocation.return_value = str(home)
         if entry.main() or passed != [True]:
@@ -92,7 +93,7 @@ def main():
         helper = cache / "apply.exe"
         helper.write_bytes(target.read_bytes())
         with patch.object(sys, "frozen", True, create=True), patch.object(sys, "executable", str(helper)), \
-                patch.object(QMessageBox, "warning") as warn:
+                patch.object(QMessageBox, "warning") as warn, patch.object(entry.windows_registration, "refresh"):
             if installer.helper(home, previous, restart=False):
                 raise ValueError(warn.call_args)
         updates.validate_file(target, release)

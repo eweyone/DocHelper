@@ -1,7 +1,7 @@
 """Стартовая страница, дерево документов и настройки."""
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QIcon
-from PySide6.QtWidgets import QStackedWidget
+from PySide6.QtWidgets import QLabel, QStackedWidget
 
 from . import ASSETS, NAME
 from .appearance import Appearance
@@ -42,7 +42,7 @@ class Window(BaseWindow):
         opened = self.documents.isChecked()
         for item in (self.compare_link, self.convert_link):
             item.setVisible(opened)
-        color = "#aebcd1" if self.property("dark") else "#586780"
+        color = "#aeaeae" if self.property("dark") else "#586780"
         self.caret.setPixmap(icon("down" if opened else "right", color).pixmap(16, 16))
         self.documents.setAccessibleDescription("Свернуть" if opened else "Развернуть")
 
@@ -80,6 +80,8 @@ class Window(BaseWindow):
             tile.setAccessibleName(title)
             tile.setFixedSize(282, 265)
             content = box(tile, gap=0)
+            # Фон иллюстрации оставляет видимой рамку кнопки по всему контуру.
+            content.setContentsMargins(1, 1, 1, 1)
             art = label(content, "", key+"Art")
             art.setFixedHeight(128)
             art.setPixmap(QIcon(str(ASSETS/(key+".svg"))).pixmap(194, 114))
@@ -94,6 +96,8 @@ class Window(BaseWindow):
             text = label(content, caption, "sub", True)
             text.setContentsMargins(20, 9, 18, 15)
             content.addStretch()
+            for child in tile.findChildren(QLabel):
+                child.setAttribute(Qt.WA_TransparentForMouseEvents)
         cards.addStretch()
         start.addStretch()
         label(start, "Файлы обрабатываются на этом компьютере.", "sub")

@@ -21,8 +21,8 @@
 # Код и тесты. Новые пакеты добавлять сюда после проверки их содержимого.
 !/src/
 !/src/main.py
-!/src/dochelper/
-!/src/dochelper/*.py
+!/src/docami/
+!/src/docami/*.py
 !/assets/
 !/assets/app.ico
 !/assets/*.svg

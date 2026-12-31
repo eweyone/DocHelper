@@ -7,8 +7,8 @@ from zipfile import ZipFile, ZIP_DEFLATED
 from PySide6.QtCore import QBuffer, QIODevice
 from PySide6.QtGui import QImage
 
-from dochelper.files import ReportError
-from dochelper import ROOT
+from docami.files import ReportError
+from docami import ROOT
 from .progress import report
 
 OFFICE = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"

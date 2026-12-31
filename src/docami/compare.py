@@ -3,10 +3,10 @@ from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
 from functools import lru_cache
 
-from dochelper.files import ReportError
-from dochelper.files import checked_paths
-from dochelper.xlsx import Workbook, child, expanded_formulas
-from dochelper.files import address
+from docami.files import ReportError
+from docami.files import checked_paths
+from docami.xlsx import Workbook, child, expanded_formulas
+from docami.files import address
 from .formula import evaluate, Unsupported
 
 

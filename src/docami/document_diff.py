@@ -7,7 +7,7 @@ import re
 from PySide6.QtCore import QBuffer, QIODevice, QRectF
 from PySide6.QtGui import QImage
 
-from dochelper.files import ReportError
+from docami.files import ReportError
 from .convert_text import text_to_word
 from .legacy_word import read_doc
 from .progress import report

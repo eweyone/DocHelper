@@ -35,7 +35,7 @@ def garland(painter, width, time, dark):
         x = start + j*span
         path = QPainterPath(QPointF(x, -5))
         path.quadTo(x+span/2, 2*depth-5, x+span, -5)
-        painter.setPen(QPen(tint("#96aeed" if dark else "#728ac6", 160), 1.2))
+        painter.setPen(QPen(tint("#bcbcbc" if dark else "#728ac6", 160), 1.2))
         painter.setBrush(Qt.NoBrush)
         painter.drawPath(path)
         for i in range(bulbs):
@@ -98,7 +98,7 @@ class Winter(QWidget):
                 y = (v*self.height()+time*speed) % (self.height()+20) - 10
                 if (y < 132 and x < 198) or (y > self.height()-65 and x < 370):
                     continue
-                color = tint("#b9d1ff" if dark else "#769ae5", alpha)
+                color = tint("#f4f4f4" if dark else "#769ae5", alpha)
                 if size > 5:
                     snowflake(painter, x, y, size, color)
                 else:

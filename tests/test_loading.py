@@ -12,13 +12,13 @@ from ui_helpers import ROOT, wait
 from PySide6.QtCore import QSizeF
 from PySide6.QtGui import QPageSize, QPainter, QPdfWriter
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication, QFileDialog
+from PySide6.QtWidgets import QApplication, QFileDialog, QPushButton
 
-from dochelper.shell import Job
-from dochelper.change_info import STYLE
-from dochelper.update_view import UpdatePage
-from dochelper.updates import Release
-from dochelper.window import Window
+from docami.shell import Job
+from docami.change_info import STYLE
+from docami.update_view import UpdatePage
+from docami.updates import Release
+from docami.window import Window
 
 
 class LoadingTests(unittest.TestCase):
@@ -36,7 +36,7 @@ class LoadingTests(unittest.TestCase):
 
     def capture(self, widget, name, *, ready=False):
         QApplication.processEvents()
-        if os.getenv("DOCHELPER_SCREENSHOTS"):
+        if os.getenv("DOCAMI_SCREENSHOTS"):
             QTest.qWait(60 if ready else 640)
             prefix = "ready-" if ready else "loading-"
             self.assertTrue(widget.grab().save(str(ROOT/"output"/(prefix+name+".png"))))
@@ -251,7 +251,7 @@ class LoadingTests(unittest.TestCase):
             self.assertEqual(dialog.preview.view.rowCount(), 2)
             self.assertEqual(dialog.preview.view.columnCount(), 4)
             dialog.preview.back.click()
-            with patch("dochelper.export_view.write_comparison", side_effect=OSError("test")):
+            with patch("docami.export_view.write_comparison", side_effect=OSError("test")):
                 self.during_job(dialog.action, "comparison-export-error", dialog.loading, dialog)
                 self.assertTrue(self.errors.pop())
                 self.assertTrue(dialog.action.isEnabled())
@@ -272,6 +272,24 @@ class LoadingTests(unittest.TestCase):
             self.assertFalse(self.errors)
         p.clear()
         self.assertFalse(p.results.isVisible())
+
+    def test_card_border_around_illustration(self):
+        w = self.window
+        w.home.click()
+        cards = w.findChildren(QPushButton, "toolCard")
+        self.assertEqual(len(cards), 2)
+        for dark, border in ((True, "#777777"), (False, "#788dea")):
+            w.appearance.choose(dark)
+            QTest.qWait(350)
+            for card in cards:
+                QTest.mouseMove(card, card.rect().center())
+                QApplication.processEvents()
+                image = card.grab().toImage()
+                width, height = image.width(), image.height()
+                for x, y in ((width//2, 0), (0, height//4), (width-1, height//4),
+                             (0, height*3//4), (width//2, height-1)):
+                    self.assertEqual(image.pixelColor(x, y).name(), border)
+            self.capture(w, "home-dark" if dark else "home-light", ready=True)
 
     def test_winter_visibility_and_preferences(self):
         w = self.window

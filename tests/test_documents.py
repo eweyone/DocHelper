@@ -13,11 +13,11 @@ from PySide6.QtGui import QFont, QFontDatabase, QPainter, QPdfWriter
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QFileDialog
 
-from dochelper.document_diff import W, compare_documents, differences
-from dochelper.change_info import STYLE, MIXED
-from dochelper.window import Window
-from dochelper.widgets import theme
-from dochelper.files import ReportError
+from docami.document_diff import W, compare_documents, differences
+from docami.change_info import STYLE, MIXED
+from docami.window import Window
+from docami.widgets import theme
+from docami.files import ReportError
 from ui_helpers import ROOT, drop, wait
 
 

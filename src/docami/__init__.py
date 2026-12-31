@@ -6,8 +6,12 @@ import sys
 ROOT = Path(sys._MEIPASS) if getattr(sys,"frozen",False) else Path(__file__).resolve().parents[2]
 
 NAME = "Docami"
-PROFILE = "DocHelperDocuments"
-PRODUCT = PROFILE + "/windows-x64/v1"
+PROFILE = NAME
+# Эти два значения проверяют уже установленные версии при получении обновления.
+LEGACY_PROFILE = "DocHelperDocuments"
+LEGACY_PRODUCT = LEGACY_PROFILE + "/windows-x64/v1"
+DOCAMI_PRODUCT = NAME + "/windows-x64/v1"
+PRODUCT = LEGACY_PRODUCT  # Формат исходящих пакетов до завершения перехода.
 CHANGELOG = ROOT / "CHANGELOG.md"
 ASSETS = ROOT / "assets"
 

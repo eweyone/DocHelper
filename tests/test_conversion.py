@@ -12,14 +12,14 @@ from PySide6.QtGui import QImage, QPainter, QPageSize, QPdfWriter
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QFileDialog, QLabel
 
-from dochelper import office
-from dochelper.conversion import FORMATS, convert, formats, save_result
-from dochelper.convert_text import text_from_word, text_to_word, csv_to_excel
-from dochelper.files import ReportError
-from dochelper.window import Window
-from dochelper.result_preview import read_page
-from dochelper.progress import Progress
-from dochelper.xlsx import Workbook
+from docami import office
+from docami.conversion import FORMATS, convert, formats, save_result
+from docami.convert_text import text_from_word, text_to_word, csv_to_excel
+from docami.files import ReportError
+from docami.window import Window
+from docami.result_preview import read_page
+from docami.progress import Progress
+from docami.xlsx import Workbook
 from test_documents import setUpModule, pdf as make_pdf
 from test_parallel import book
 from ui_helpers import drop, wait
@@ -280,7 +280,7 @@ class ConversionTests(unittest.TestCase):
             com.assert_called_once()
 
             def corrupt(*args, env, **kwargs):
-                Path(env["DOCHELPER_TO"]).write_bytes(b"%PDF-damaged")
+                Path(env["DOCAMI_TO"]).write_bytes(b"%PDF-damaged")
             with patch.object(office.subprocess, "run", corrupt):
                 self.assertEqual(self.convert([self.docx], "pdf").engine, "Docami")
             with ZipFile(self.docx, "a") as archive:
@@ -312,7 +312,7 @@ class ConversionTests(unittest.TestCase):
             self.assertEqual(Path(ask.call_args.args[2]), dest)
             self.assertTrue(page.result)
             self.assertFalse(dest.exists())
-            with patch("dochelper.conversion_view.convert", side_effect=AssertionError):
+            with patch("docami.conversion_view.convert", side_effect=AssertionError):
                 page.preview.back.click()
                 page.action.click()
                 page.preview.save.click()

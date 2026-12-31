@@ -73,16 +73,32 @@ def points_to(link, target):
     return link.is_file() and Path(QFile.symLinkTarget(str(link))) == target
 
 
-def shortcut(folder, target, create=True):
+def links(folder, name):
+    return [folder / f"{name}{suffix}.lnk" for suffix in ("", " (новая версия)")]
+
+
+def owned_links(target):
+    for location in (QStandardPaths.DesktopLocation, QStandardPaths.ApplicationsLocation):
+        folder = QStandardPaths.writableLocation(location)
+        if folder:
+            for name in (NAME, "DocHelper"):
+                for link in links(Path(folder), name):
+                    if points_to(link, target):
+                        yield link
+
+
+def shortcut(folder, target, create=True, previous=None):
     """Меняем только ярлыки своего EXE, даже если на столе есть тёзки."""
-    old = [folder / f"DocHelper{suffix}.lnk" for suffix in ("", " (новая версия)")]
+    old = links(folder, "DocHelper")
     managed = [p for p in old if points_to(p, target)]
-    choices = [folder / f"{NAME}{suffix}.lnk" for suffix in ("", " (новая версия)")]
+    choices = links(folder, NAME)
+    if previous:
+        managed.extend(p for p in old + choices if points_to(p, previous))
     link = next((p for p in choices if points_to(p, target)), None)
     if not link:
         if not create and not managed:
             return
-        link = next((p for p in choices if not p.exists()), None)
+        link = next((p for p in choices if p in managed or not p.exists()), None)
         if not link:
             raise UpdateError("Имена ярлыков Docami заняты другими программами.")
     icon = target.parent / ICON
@@ -94,19 +110,19 @@ def shortcut(folder, target, create=True):
         write_link(new, target, icon)
         if not points_to(new, target):
             raise UpdateError("Не удалось проверить ярлык Docami.")
-        if points_to(link, target):
+        if points_to(link, target) or (previous and points_to(link, previous)):
             new.replace(link)
         else:
             new.rename(link)
-    for previous in managed:
-        if points_to(previous, target):
-            previous.unlink()
+    for old_link in managed:
+        if old_link != link and (points_to(old_link, target) or (previous and points_to(old_link, previous))):
+            old_link.unlink()
     c.windll.shell32.SHChangeNotify(0x2000, 5, c.c_wchar_p(str(link)), None)
 
 
-def refresh(target):
+def refresh(target, previous=None):
     desktop = Path(QStandardPaths.writableLocation(QStandardPaths.DesktopLocation))
     menu = Path(QStandardPaths.writableLocation(QStandardPaths.ApplicationsLocation))
     menu.mkdir(parents=True, exist_ok=True)
-    shortcut(menu, target)
-    shortcut(desktop, target, create=False)
+    shortcut(menu, target, previous=previous)
+    shortcut(desktop, target, create=False, previous=previous)

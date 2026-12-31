@@ -8,10 +8,10 @@ from tempfile import TemporaryDirectory
 
 from PyInstaller.archive.readers import CArchiveReader
 
-from dochelper import CHANGELOG, NAME, __version__
-from dochelper.github_releases import LOOKUP, repository_name
-from dochelper.history import releases
-from dochelper.updates import digest, metadata, validate_file
+from docami import CHANGELOG, NAME, __version__
+from docami.github_releases import LOOKUP, repository_name
+from docami.history import releases
+from docami.updates import digest, metadata, validate_file
 
 
 def gh(*args, cwd=None, notes=None):

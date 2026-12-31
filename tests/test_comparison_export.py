@@ -9,13 +9,13 @@ import pypdfium2 as pdf
 from test_documents import setUpModule, word, pdf as make_pdf
 from test_parallel import book
 from ui_helpers import ROOT
-from dochelper.change_info import CONTENT, STYLE, STRUCTURE
-from dochelper.comparison_data import collect
-from dochelper.comparison_export import write_comparison
-from dochelper.document_diff import compare_documents
-from dochelper.grid_diff import compare_lines, compare_sheets
-from dochelper.xml_diff import compare_xml
-from dochelper.xlsx import Workbook
+from docami.change_info import CONTENT, STYLE, STRUCTURE
+from docami.comparison_data import collect
+from docami.comparison_export import write_comparison
+from docami.document_diff import compare_documents
+from docami.grid_diff import compare_lines, compare_sheets
+from docami.xml_diff import compare_xml
+from docami.xlsx import Workbook
 
 
 class ComparisonExportTests(unittest.TestCase):

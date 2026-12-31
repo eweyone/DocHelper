@@ -13,7 +13,7 @@ from .windows_brand import shortcut
 from .progress import report, copy_with_progress
 from .updates import PUBLIC_KEY, UpdateError, atomic, digest, staged, validate_file
 
-from . import NAME as TITLE, PROFILE
+from . import NAME as TITLE, PROFILE, windows_registration
 
 NAME = PROFILE + ".exe"
 
@@ -22,15 +22,17 @@ def managed(home):
     return getattr(sys, "frozen", False) and Path(sys.executable) == home / NAME
 
 
-def instance_lock(home, updated=False):
-    lock = QLockFile(str(home / "app.lock"))
+def file_lock(home, name, timeout=0):
+    lock = QLockFile(str(home / name))
     lock.setStaleLockTime(0)
-    if not lock.tryLock(0):
-        return None
-    if not updated:
-        busy = QLockFile(str(home / "install.lock"))
-        busy.setStaleLockTime(0)
-        if not busy.tryLock(0):
+    return lock if lock.tryLock(timeout) else None
+
+
+def instance_lock(home, updated=False):
+    lock = file_lock(home, "app.lock")
+    if lock and not updated:
+        busy = file_lock(home, "install.lock")
+        if not busy:
             lock.unlock()
             return None
         busy.unlock()
@@ -86,6 +88,21 @@ def probe(target):
                        env=dict(os.environ, PYINSTALLER_RESET_ENVIRONMENT="1"))
 
 
+def start_checked(target, mode="--updated", attempts=450):
+    """Дождаться рабочего окна. Не завершать зависший процесс принудительно."""
+    token = uuid4().hex
+    ready = target.parent / "updates" / token
+    process = launch(target, mode, token)
+    for _ in range(attempts):
+        if ready.exists():
+            ready.unlink(missing_ok=True)
+            return True
+        if process.poll() is not None:
+            raise UpdateError("Программа завершилась до открытия окна.")
+        time.sleep(.2)
+    return False
+
+
 def apply(home, key, current, restart):
     cache = home / "updates"
     release = staged(cache, key, current)
@@ -108,23 +125,15 @@ def apply(home, key, current, restart):
         atomic(cache / "failed", str(release.sequence).encode())
         raise UpdateError("Новая сборка не прошла проверку запуска. Восстановлена предыдущая версия.")
     if restart:
-        # Дождаться реального открытия окна. Не закрывать принудительно работающий процесс.
-        token = uuid4().hex
-        ready = cache / token
         try:
-            process = launch(target, "--updated", token)
-            for _ in range(450):
-                if ready.exists():
-                    ready.unlink(missing_ok=True)
-                    return
-                if process.poll() is not None:
-                    raise UpdateError("Программа завершилась до открытия окна.")
-                time.sleep(.2)
+            if start_checked(target):
+                return release.version
         except (OSError, UpdateError):
             replace_retry(old, target)
             atomic(cache / "failed", str(release.sequence).encode())
             raise UpdateError("Не удалось запустить обновление. Восстановлена предыдущая версия.")
         raise UpdateError(f"Запуск занял больше обычного. Проверьте окно {TITLE} и папку backup.")
+    return release.version
 
 
 def helper(home, current, restart):
@@ -132,21 +141,20 @@ def helper(home, current, restart):
     if not getattr(sys, "frozen", False) or Path(sys.executable) != cache / "apply.exe":
         return 2
     from PySide6.QtWidgets import QMessageBox
-    lock = QLockFile(str(home / "app.lock"))
-    lock.setStaleLockTime(0)
-    if not lock.tryLock(30000):
+    lock = file_lock(home, "app.lock", 30000)
+    if not lock:
         QMessageBox.warning(None, TITLE, f"Закройте {TITLE} и повторите обновление.")
         return 1
     try:
         if digest(Path(sys.executable)) != digest(home / NAME):
             raise UpdateError("Установленная версия изменилась. Повторите проверку.")
         # Отдельная блокировка не пускает второй обычный запуск во время замены.
-        busy = QLockFile(str(home / "install.lock"))
-        busy.setStaleLockTime(0)
-        if not busy.tryLock(0):
+        busy = file_lock(home, "install.lock")
+        if not busy:
             raise UpdateError("Другое обновление ещё выполняется.")
         lock.unlock()
-        apply(home, PUBLIC_KEY.read_bytes(), current, restart)
+        version = apply(home, PUBLIC_KEY.read_bytes(), current, restart)
+        windows_registration.refresh(home / NAME, version)
         return 0
     except Exception as exc:
         QMessageBox.warning(None, f"Обновление {TITLE}", f"Установка остановлена.\n{exc}")

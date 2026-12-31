@@ -14,10 +14,10 @@ from PySide6.QtWidgets import QApplication, QCheckBox
 from PySide6.QtGui import QFontDatabase
 from PySide6.QtCore import QFile, QLockFile, QPoint, Qt
 from PySide6.QtTest import QTest
-from dochelper import PROFILE, NAME, __version__, installer, updates as u
-from dochelper.update_view import UpdatePage
-from dochelper.window import Window
-from dochelper.widgets import theme
+from docami import PROFILE, NAME, __version__, installer, updates as u
+from docami.update_view import UpdatePage
+from docami.window import Window
+from docami.widgets import theme
 import publisher
 
 
@@ -47,6 +47,17 @@ class UpdateTests(unittest.TestCase):
         release = u.check(self.source, self.cache, self.pub)
         u.download(self.source, self.cache, release)
         self.assertEqual(u.staged(self.cache, self.pub), release)
+
+    def test_next_docami_channel_preserves_settings(self):
+        self.release = replace(self.release, product="Docami/windows-x64/v1", sequence=2)
+        self.source = self.package(self.release)
+        self.assertTrue((self.source/"releases"/"Docami-10.0.0b-2.exe").is_file())
+        self.stage()
+        (self.home/"preferences.ini").write_bytes(b"settings")
+        with patch.object(installer, "probe"):
+            self.assertEqual(installer.apply(self.home, self.pub, __version__, False), self.release.version)
+        self.assertEqual(self.target.read_bytes(), self.content)
+        self.assertEqual((self.home/"preferences.ini").read_bytes(), b"settings")
 
     def test_no_update_channel_for_portable_or_source(self):
         app = QApplication.instance() or QApplication([])
@@ -230,8 +241,10 @@ class UpdateTests(unittest.TestCase):
         key.write_bytes(self.pub)
         with (patch.object(installer, "PUBLIC_KEY", key), patch.object(installer, "probe"),
               patch("sys.executable", str(helper)), patch("sys.frozen", True, create=True),
+              patch.object(installer.windows_registration, "refresh") as refresh,
               patch("PySide6.QtWidgets.QMessageBox.warning") as warning):
             self.assertEqual(installer.helper(self.home, __version__, False), 0, warning.call_args)
+            refresh.assert_called_once_with(self.target, self.release.version)
         self.assertEqual(self.target.read_bytes(), self.content)
         self.assertFalse(installing.isLocked())
 
@@ -285,7 +298,7 @@ class UpdateTests(unittest.TestCase):
                 time.sleep(.01)
         self.assertTrue(c.ready, c.status)
         self.assertIn(self.release.version, panel.title.text())
-        if os.getenv("DOCHELPER_SCREENSHOTS"):
+        if os.getenv("DOCAMI_SCREENSHOTS"):
             panel.grab().save(str(publisher.PROJECT / "output" / "update-dialog.png"))
         with patch.object(installer, "begin") as begin:
             c.on_close()

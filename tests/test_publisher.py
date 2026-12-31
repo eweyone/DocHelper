@@ -7,7 +7,7 @@ import unittest
 from unittest.mock import patch
 
 import publisher as p
-from dochelper import updates as u
+from docami import updates as u
 
 
 class PublisherTests(unittest.TestCase):
@@ -35,7 +35,7 @@ class PublisherTests(unittest.TestCase):
                 self.assertEqual(p.keypair().public_key().public_bytes_raw(), original)
 
     def test_open_only_completed_local_package(self):
-        exe = p.DIST / "DocHelper-test.exe"
+        exe = p.DIST / "Docami-test.exe"
         exe.write_bytes(b"test")
         with patch.object(p.os, "startfile") as open_folder:
             with self.assertRaises(ValueError):
@@ -51,7 +51,7 @@ class PublisherTests(unittest.TestCase):
             self.assertEqual(open_folder.call_count, 1)
 
     def test_signed_rollback_and_build_binding(self):
-        exe = p.DIST / "DocHelper-test.exe"
+        exe = p.DIST / "Docami-test.exe"
         with patch.object(p, "__version__", "0.0.1b"):
             exe.write_bytes(b"first")
             p.record_build(exe)

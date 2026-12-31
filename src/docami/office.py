@@ -11,37 +11,37 @@ from .files import ReportError
 # Только постоянный текст команды. Пути с пробелами и кавычками передаются как данные.
 EXPORT = r"""
 $ErrorActionPreference = 'Stop'
-$word = $env:DOCHELPER_KIND -eq 'Word'
+$word = $env:DOCAMI_KIND -eq 'Word'
 $app = $null
 $doc = $null
 try {
-    $app = New-Object -ComObject ($env:DOCHELPER_KIND + '.Application')
+    $app = New-Object -ComObject ($env:DOCAMI_KIND + '.Application')
     $app.Visible = $false
     $app.AutomationSecurity = 3
     if ($word) {
         $app.DisplayAlerts = 0
-        $doc = $app.Documents.Open($env:DOCHELPER_FROM, $false, $true, $false)
-        $doc.ExportAsFixedFormat($env:DOCHELPER_TO, 17)
+        $doc = $app.Documents.Open($env:DOCAMI_FROM, $false, $true, $false)
+        $doc.ExportAsFixedFormat($env:DOCAMI_TO, 17)
     } else {
         $app.DisplayAlerts = $false
         $app.EnableEvents = $false
-        $doc = $app.Workbooks.Open($env:DOCHELPER_FROM, 0, $true)
+        $doc = $app.Workbooks.Open($env:DOCAMI_FROM, 0, $true)
         $output = $doc
-        if ($env:DOCHELPER_SHEET) {
-            $output = $doc.Worksheets.Item([string]$env:DOCHELPER_SHEET)
+        if ($env:DOCAMI_SHEET) {
+            $output = $doc.Worksheets.Item([string]$env:DOCAMI_SHEET)
         }
         foreach ($sheet in $doc.Worksheets) {
-            if ($env:DOCHELPER_SHEET -and $sheet.Name -ne $env:DOCHELPER_SHEET) { continue }
-            if ($env:DOCHELPER_ORIENTATION -ne '0') {
-                $sheet.PageSetup.Orientation = [int]$env:DOCHELPER_ORIENTATION
+            if ($env:DOCAMI_SHEET -and $sheet.Name -ne $env:DOCAMI_SHEET) { continue }
+            if ($env:DOCAMI_ORIENTATION -ne '0') {
+                $sheet.PageSetup.Orientation = [int]$env:DOCAMI_ORIENTATION
             }
-            if ($env:DOCHELPER_FIT -eq '1') {
+            if ($env:DOCAMI_FIT -eq '1') {
                 $sheet.PageSetup.Zoom = $false
                 $sheet.PageSetup.FitToPagesWide = 1
                 $sheet.PageSetup.FitToPagesTall = $false
             }
         }
-        $output.ExportAsFixedFormat(0, $env:DOCHELPER_TO)
+        $output.ExportAsFixedFormat(0, $env:DOCAMI_TO)
     }
 } finally {
     try {
@@ -114,8 +114,8 @@ def export_pdf(source, target, *, sheet=None, orientation=0, fit=False):
     if not installed(kind) or not passive_package(source):
         return None
     shell = Path(os.environ["SystemRoot"]) / "System32/WindowsPowerShell/v1.0/powershell.exe"
-    env = dict(os.environ, DOCHELPER_FROM=str(source), DOCHELPER_TO=str(target), DOCHELPER_KIND=kind,
-               DOCHELPER_SHEET=sheet or "", DOCHELPER_ORIENTATION=str(orientation), DOCHELPER_FIT=str(int(fit)))
+    env = dict(os.environ, DOCAMI_FROM=str(source), DOCAMI_TO=str(target), DOCAMI_KIND=kind,
+               DOCAMI_SHEET=sheet or "", DOCAMI_ORIENTATION=str(orientation), DOCAMI_FIT=str(int(fit)))
     import pypdfium2 as pdf
     try:
         subprocess.run([str(shell), "-NoProfile", "-NonInteractive", "-STA", "-Command", EXPORT],

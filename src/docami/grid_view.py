@@ -5,10 +5,10 @@ from PySide6.QtCore import QAbstractTableModel, QModelIndex, Qt, QSignalBlocker
 from PySide6.QtGui import QColor, QFont, QPen
 from PySide6.QtWidgets import (QAbstractItemView, QDialog, QHeaderView, QLabel, QPlainTextEdit,
                                QStackedWidget, QTabBar, QTableView, QStyledItemDelegate)
-from dochelper.files import column_name
+from docami.files import column_name
 from . import NAME
 from .change_view import Toggle, description, tooltip
-from dochelper.widgets import box, button, row
+from docami.widgets import box, button, row
 
 
 class GridModel(QAbstractTableModel):
@@ -68,7 +68,7 @@ class GridDelegate(QStyledItemDelegate):
         painter.save()
         painter.setClipRect(rect)
         dark = sheet.line_numbers is not None and option.widget.window().property("dark")
-        painter.fillRect(rect, QColor("#1c2535" if dark else "white"))
+        painter.fillRect(rect, QColor("#252525" if dark else "white"))
         factor = grid.tables[side].factor
         align = Qt.AlignLeft | Qt.AlignVCenter
         if sheet.line_numbers is None:
@@ -93,7 +93,7 @@ class GridDelegate(QStyledItemDelegate):
             font = QFont("Consolas")
             font.setPixelSize(round(14*factor))
             painter.setFont(font)
-            painter.setPen(QColor("#edf2fb" if dark else "#19243b"))
+            painter.setPen(QColor("#f0f0f0" if dark else "#19243b"))
         if cell:
             painter.drawText(rect.adjusted(4,0,-4,0),int(align),cell.text.expandtabs(4))
         if sheet.line_numbers is None:

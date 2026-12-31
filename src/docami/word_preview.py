@@ -6,7 +6,7 @@ from zipfile import ZipFile
 from PySide6.QtCore import QBuffer, QIODevice, QSizeF, QMarginsF, QUrl
 from PySide6.QtGui import QPageSize, QPageLayout, QPdfWriter, QTextDocument, QImageReader
 
-from dochelper.files import ReportError
+from docami.files import ReportError
 from .word_parts import W, REL, document_links, headers_footers, read_part
 
 ALIGN = {"both":"justify", "justify":"justify", "center":"center", "right":"right", "end":"right"}

@@ -4,7 +4,7 @@ from PySide6.QtCore import Qt, QRectF
 from PySide6.QtGui import QColor, QFont, QPainter, QPainterPath, QPixmap
 from PySide6.QtWidgets import QButtonGroup, QLabel, QPushButton, QSizePolicy, QWidget
 
-from dochelper.widgets import Drop, box, button, icon, label, row
+from docami.widgets import Drop, box, button, icon, label, row
 
 FORMATS = {".docx": "Word", ".pdf": "PDF", ".xlsx": "Excel", ".txt": "TXT", ".xml": "XML"}
 EXCEL = (".xlsx", ".xlsx")

@@ -42,16 +42,17 @@ class Switch(QCheckBox):
         dark = self.window().property("dark")
         with QPainter(self) as p:
             p.setRenderHint(QPainter.Antialiasing)
-            p.setPen(QColor("#edf2fb" if dark else "#19243b"))
+            p.setPen(QColor("#f0f0f0" if dark else "#19243b"))
             p.drawText(self.rect(), Qt.AlignLeft | Qt.AlignVCenter, self.text())
             x, y = self.width()-48, (self.height()-24)//2
             p.setPen(Qt.NoPen)
-            p.setBrush(QColor("#4863d6" if self.isChecked() else "#697a92"))
+            on, off = ("#efefef", "#505050") if dark else ("#4863d6", "#697a92")
+            p.setBrush(QColor(on if self.isChecked() else off))
             p.drawRoundedRect(x, y, 44, 24, 12, 12)
-            p.setBrush(Qt.white)
+            p.setBrush(QColor("#202020") if dark and self.isChecked() else Qt.white)
             p.drawEllipse(x+3+round(self.offset*20), y+3, 18, 18)
             if self.hasFocus():
-                p.setPen(QColor("#809bf8"))
+                p.setPen(QColor("#bdbdbd" if dark else "#809bf8"))
                 p.setBrush(Qt.NoBrush)
                 p.drawRoundedRect(x-2, y-2, 48, 28, 14, 14)
 
@@ -67,16 +68,16 @@ def preview(dark):
             p.setBrush(QColor(night if dark else light))
             p.drawRoundedRect(x, y, w, h, min(h/2, 5), min(h/2, 5))
 
-        rect(0, 0, 236, 88, "#eef2fa", "#101622")
-        rect(4, 4, 57, 80, "#ffffff", "#1c2535")
-        rect(11, 13, 30, 5, "#405bd0", "#a6baff")
-        rect(11, 27, 44, 10, "#e0e6ff", "#354979")
-        rect(11, 44, 36, 4, "#ccd6e9", "#566b8d")
-        rect(72, 15, 58, 6, "#637087", "#dce6fa")
+        rect(0, 0, 236, 88, "#eef2fa", "#1e1e1e")
+        rect(4, 4, 57, 80, "#ffffff", "#252525")
+        rect(11, 13, 30, 5, "#405bd0", "#f1f1f1")
+        rect(11, 27, 44, 10, "#e0e6ff", "#494949")
+        rect(11, 44, 36, 4, "#ccd6e9", "#5c5c5c")
+        rect(72, 15, 58, 6, "#637087", "#e8e8e8")
         for x, key in ((72, "compare"), (153, "convert")):
-            rect(x, 32, 71, 44, "#ffffff", "#263349")
-            icon(key, "#a6baff" if dark else "#405bd0").paint(p, x+8, 39, 16, 16)
-            rect(x+8, 61, 43, 4, "#ccd6e9", "#566b8d")
+            rect(x, 32, 71, 44, "#ffffff", "#303030")
+            icon(key, "#f1f1f1" if dark else "#405bd0").paint(p, x+8, 39, 16, 16)
+            rect(x+8, 61, 43, 4, "#ccd6e9", "#5c5c5c")
     return image
 
 
@@ -164,7 +165,7 @@ class Appearance(QWidget):
         app = QApplication.instance()
         if css != app.styleSheet():
             app.setStyleSheet(css)
-        accent = "#a6baff" if dark else "#405bd0"
+        accent = "#f1f1f1" if dark else "#405bd0"
         for item in w.findChildren(QPushButton):
             key = item.property("glyph")
             if key:

@@ -3,9 +3,9 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 
-from dochelper.change_info import CONTENT, STRUCTURE
-from dochelper.files import ReportError
-from dochelper.xml_diff import compare_xml
+from docami.change_info import CONTENT, STRUCTURE
+from docami.files import ReportError
+from docami.xml_diff import compare_xml
 
 
 class XmlTests(unittest.TestCase):

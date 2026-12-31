@@ -7,7 +7,7 @@ from PySide6.QtGui import QShortcut, QKeySequence
 from PySide6.QtWidgets import QApplication, QPushButton, QFrame, QPlainTextEdit, QToolTip, QSizePolicy
 
 from .change_info import CATEGORIES, LEGEND, COLORS, CONTENT, STYLE, REVIEW, OLD, NEW
-from dochelper.widgets import box, button, label, row, icon
+from docami.widgets import box, button, label, row, icon
 
 
 class Toggle(QPushButton):
@@ -22,7 +22,7 @@ class Toggle(QPushButton):
         self.indicator(checked)
 
     def indicator(self, checked):
-        color = "#a6baff" if self.window().property("dark") else "#405bd0"
+        color = "#f1f1f1" if self.window().property("dark") else "#405bd0"
         self.setIcon(icon("check", color if checked else "transparent", 14))
 
 
