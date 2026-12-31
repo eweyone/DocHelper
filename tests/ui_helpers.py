@@ -1,9 +1,9 @@
-"""Вспомогательные действия с окнами DocHelper."""
+"""Вспомогательные действия с окнами Docami."""
 from pathlib import Path
 from time import monotonic, sleep
 from PySide6.QtWidgets import QApplication
 from PySide6.QtGui import QDragEnterEvent, QDropEvent
-from PySide6.QtCore import QMimeData, QUrl, QPoint, Qt
+from PySide6.QtCore import QMimeData, QUrl, QPointF, Qt
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -21,7 +21,7 @@ def wait(window):
 def drop(zone, paths):
     mime = QMimeData()
     mime.setUrls([QUrl.fromLocalFile(str(p)) for p in paths])
-    args = (QPoint(10,10),Qt.CopyAction,mime,Qt.LeftButton,Qt.NoModifier)
+    args = (QPointF(10,10),Qt.CopyAction,mime,Qt.LeftButton,Qt.NoModifier)
     for cls in (QDragEnterEvent,QDropEvent):
         event=cls(*args)
         QApplication.sendEvent(zone,event)

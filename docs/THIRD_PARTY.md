@@ -12,11 +12,17 @@
 
 Иллюстрации главной страницы и значки солнца и луны входят в ресурсы Docami. Шрифты и пакеты значков сторонних разработчиков не требуются.
 
+Снег и гирлянда рисуются средствами Qt. Для экспорта сравнения в PDF применяются QPdfWriter, QTextLayout и QSvgRenderer. Для HTML и XLSX достаточно стандартной библиотеки Python. HTML содержит встроенный логотип Docami, внешние ресурсы и JavaScript не требуются.
+
 Для экспорта DOCX и XLSX в PDF опционально используются Windows PowerShell и COM установленного Microsoft Word или Excel (метод ExportAsFixedFormat). Эти приложения не входят в пакет. Для автономной обработки используются Qt, PDFium и стандартная библиотека Python. Установка дополнительных пакетов не нужна.
+
+При переносе страниц PDF в DOCX PDFium рисует каждую страницу отдельно, Qt кодирует её в PNG. Для импорта CSV и чтения связей колонтитулов в DOCX используются модули csv, zipfile и xml.etree.ElementTree из стандартной библиотеки Python. Форматы чисел и дат Excel обрабатываются внутри Docami.
+
+Для регистрации в списке приложений используется стандартный модуль Python winreg и [поля записи удаления Windows](https://learn.microsoft.com/windows/win32/msi/uninstall-registry-key). Установщик работает в профиле текущего пользователя. При удалении Windows PowerShell запускает временную копию программы и убирает её после выхода. Закрытие основного окна выполняется через локальный канал Qt Network.
 
 Для создания черновика выпуска издатель использует [GitHub CLI](https://github.com/cli/cli) (MIT). Утилита устанавливается отдельно и не входит в EXE.
 
-- Python 3.13.14, Python Software Foundation, PSF License. https://docs.python.org/3/license.html
+- Python 3.13, Python Software Foundation, PSF License. https://docs.python.org/3/license.html
 - cryptography 51.0.1 (Apache-2.0 или BSD-3-Clause), OpenSSL, cffi 2.1.1 и pycparser 3.12. Лицензии Python-пакетов в licenses внутри сборки.
 - Qt 6.12.1, PySide6 Essentials и Shiboken6 6.12.1, The Qt Company и участники проекта. LGPL v3. https://www.gnu.org/licenses/lgpl-3.0.html и https://www.gnu.org/licenses/gpl-3.0.html
 - Исходные тексты Qt и Qt for Python доступны на https://download.qt.io/official_releases/qt/ и https://code.qt.io/cgit/pyside/pyside-setup.git/

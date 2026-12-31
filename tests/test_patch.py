@@ -9,11 +9,11 @@ from unittest.mock import patch
 from PySide6.QtCore import QFile
 from PySide6.QtWidgets import QApplication, QFileDialog, QLabel, QMessageBox
 
-from dochelper import installer, legacy_word, windows_brand
-from dochelper.files import ReportError
-from dochelper.progress import Progress, report
-from dochelper.setup_view import SetupDialog, start_installed
-from dochelper.window import Window
+from docami import installer, legacy_word, windows_brand
+from docami.files import ReportError
+from docami.progress import Progress, report
+from docami.setup_view import SetupDialog, start_installed
+from docami.window import Window
 from test_documents import setUpModule, pdf, word
 from ui_helpers import drop, wait
 
@@ -38,7 +38,7 @@ class PatchTests(unittest.TestCase):
         self.desktop.mkdir()
 
     def test_setup_required_and_existing(self):
-        with patch("dochelper.setup_view.SetupDialog.exec", return_value=0) as prompt, \
+        with patch("docami.setup_view.SetupDialog.exec", return_value=0) as prompt, \
                 patch.object(installer, "launch") as launch:
             start_installed(self.home)
             prompt.assert_called_once()
@@ -59,12 +59,14 @@ class PatchTests(unittest.TestCase):
                                 for x in dialog.findChildren(QLabel)))
             dialog.desktop.setChecked(desktop)
             dialog.show()
-            with patch("dochelper.setup_view.QStandardPaths.writableLocation", return_value=str(self.desktop)), \
+            with patch("docami.setup_view.QStandardPaths.writableLocation", return_value=str(self.desktop)), \
+                    patch.object(installer.windows_registration, "refresh") as refresh, \
                     patch.object(installer, "launch") as launch, patch.object(QMessageBox, "warning") as warn:
                 dialog.action.click()
                 self.assertIsNotNone(dialog.job)
                 wait(dialog)
                 warn.assert_not_called()
+                refresh.assert_called_once_with(home/installer.NAME)
                 launch.assert_called_once_with(home/installer.NAME)
             self.assertEqual((self.desktop/"Docami.lnk").exists(), desktop)
             self.assertEqual(dialog.result(), 1)
@@ -105,7 +107,7 @@ class PatchTests(unittest.TestCase):
         mock = self.enterContext(patch.object(legacy_word.olefile, "OleFileIO"))
         stream = mock.return_value.__enter__.return_value.openstream
         stream.side_effect = lambda name: BytesIO(binary if name == "WordDocument" else table)
-        self.enterContext(patch("dochelper.office.installed", return_value=False))
+        self.enterContext(patch("docami.office.installed", return_value=False))
         window = Window(self.home, restore=False)
         self.addCleanup(window.close)
         errors = []

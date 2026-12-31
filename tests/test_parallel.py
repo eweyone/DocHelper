@@ -10,11 +10,13 @@ from zipfile import ZipFile, ZIP_DEFLATED
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QPlainTextEdit
-from dochelper.document_menu import EXCEL, TEXT
-from dochelper.grid_diff import compare_lines, compare_sheets
-from dochelper.window import Window
-from dochelper.files import ReportError
-from dochelper.xlsx import MAIN
+from docami.change_info import STRUCTURE
+from docami.compare import compare
+from docami.document_menu import EXCEL, TEXT
+from docami.grid_diff import compare_lines, compare_sheets
+from docami.window import Window
+from docami.files import ReportError
+from docami.xlsx import MAIN
 from ui_helpers import ROOT, drop, wait
 from test_documents import setUpModule
 
@@ -22,14 +24,15 @@ REL = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
 PACKAGE = "http://schemas.openxmlformats.org/package/2006/relationships"
 
 
-def book(path, sheets):
+def book(path, sheets, states=None):
     with ZipFile(path, "w", ZIP_DEFLATED) as z:
         z.writestr("_rels/.rels", f'<Relationships xmlns="{PACKAGE}"><Relationship Id="rId1" '
                    f'Type="{REL}/officeDocument" Target="xl/workbook.xml"/></Relationships>')
         names, links, parts = [], [], []
         for i, (name, rows) in enumerate(sheets.items(), 1):
             target = f"worksheets/sheet{i}.xml"
-            names.append(f'<sheet name="{escape(name)}" sheetId="{i}" r:id="rId{i}"/>')
+            state = f' state="{states[name]}"' if states and name in states else ""
+            names.append(f'<sheet name="{escape(name)}" sheetId="{i}" r:id="rId{i}"{state}/>')
             links.append(f'<Relationship Id="rId{i}" Type="{REL}/worksheet" Target="{target}"/>')
             parts.append(f'<Override PartName="/xl/{target}" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>')
             data = []
@@ -79,6 +82,35 @@ class ParallelTests(unittest.TestCase):
         self.root = Path(tmp.name)
         self.x, self.y, self.a, self.b = examples(self.root)
 
+    def test_sheet_visibility(self):
+        for before, after in (("", "hidden"), ("hidden", "veryHidden"), ("veryHidden", "visible"),
+                              ("hidden", "hidden"), ("", "visible")):
+            with self.subTest(before=before, after=after):
+                for path, state in ((self.x, before), (self.y, after)):
+                    book(path, {"Свод": [], "Архив": []}, {"Архив": state} if state else None)
+                count = int((before or "visible") != after)
+                self.assertEqual(len(compare(self.x, self.y).rows), count)
+                sheet = compare_sheets(self.x, self.y).sheets[1]
+                self.assertEqual(len(sheet.changes), count)
+                if count:
+                    self.assertIsNone(sheet.missing)
+                    self.assertEqual(sheet.changes[None].category, STRUCTURE)
+
+    def test_visibility_and_cell_navigation(self):
+        book(self.x, {"План": [], "Архив": [{"A": 1}]})
+        book(self.y, {"План": [], "Архив": [{"A": 2}]}, {"Архив": "hidden"})
+        page = self.start(EXCEL, [self.x, self.y])
+        self.assertEqual(page.changes, [(1, None), (1, (0, 0))])
+        self.assertIn("виден", page.details[0].text())
+        self.assertIn("скрыт", page.details[1].text())
+        self.assertIn("Архив · скрыт", page.description(0)[1])
+        page.next.click()
+        self.assertIn("A1", page.details[0].text())
+        page.prev.click()
+        self.assertIsNone(page.parallel.tables[0].model().active)
+        page.bar.filters[STRUCTURE].click()
+        self.assertEqual(page.changes, [(1, (0, 0))])
+
     def start(self, pair, paths):
         w = Window(self.root, restore=False)
         self.addCleanup(w.close)
@@ -96,7 +128,7 @@ class ParallelTests(unittest.TestCase):
         QApplication.processEvents()
         self.assertFalse(self.errors, self.errors)
         self.assertEqual(w.pages.currentWidget().horizontalScrollBar().maximum(), 0)
-        if os.getenv("DOCHELPER_SCREENSHOTS"):
+        if os.getenv("DOCAMI_SCREENSHOTS"):
             w.grab().save(str(ROOT/"output"/("parallel"+pair[0]+".png")))
         return p
 
@@ -173,6 +205,17 @@ class ParallelTests(unittest.TestCase):
         page.reset.click()
         self.assertIsNone(page.parallel.result)
         self.assertEqual(page.paths, [None,None])
+
+    def test_small_grid_zoom(self):
+        page = self.start(EXCEL, [self.x, self.y])
+        table = page.parallel.tables[0]
+        initial = table.columnWidth(0), table.rowHeight(0)
+        page.scale.setCurrentIndex(page.scale.findData(.5))
+        self.assertEqual(table.factor, .5)
+        self.assertLess(table.columnWidth(0), initial[0])
+        self.assertLess(table.rowHeight(0), initial[1])
+        page.next.click()
+        self.assertEqual(page.index, 1)
 
     def test_many_sheets_and_details(self):
         names = [f"Подразделение № {n}" for n in range(25)]

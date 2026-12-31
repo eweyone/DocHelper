@@ -131,7 +131,7 @@ QPushButton#updateAvailable:hover {background:#bcedd8}
 QPushButton#toolCard, QPushButton#choice {padding:0;border-radius:12px;background:white;border:1px solid #dfe5f0}
 QPushButton#toolCard:hover, QPushButton#toolCard:focus, QPushButton#choice:hover, QPushButton#choice:focus {border:1px solid #788dea}
 QPushButton#choice:checked {background:#f2f5ff;border:2px solid #405bd0}
-QLabel#compareArt, QLabel#convertArt {background:#eaf0ff;border-top-left-radius:12px;border-top-right-radius:12px}
+QLabel#compareArt, QLabel#convertArt {background:#eaf0ff;border-top-left-radius:11px;border-top-right-radius:11px}
 QLabel#convertArt {background:#e6f7f2}
 QLabel#detail {background:#edf1fa;color:#23345d;padding:5px 9px;border-radius:6px}
 QGraphicsView#preview {border:0;background:#e4e9f2}

@@ -4,10 +4,10 @@ from tempfile import TemporaryDirectory
 import unittest
 from zipfile import ZipFile
 
-from dochelper.compare import compare
-from dochelper.compare import SMALL
-from dochelper.files import ReportError
-from dochelper.xlsx import MAIN
+from docami.compare import compare
+from docami.compare import SMALL
+from docami.files import ReportError
+from docami.xlsx import MAIN
 
 
 def fixture(path, cells, extra=False):

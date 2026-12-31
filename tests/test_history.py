@@ -1,4 +1,4 @@
-"""Проверка окна, версий и журнала DocHelper."""
+"""Проверка окна, версий и журнала Docami."""
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import os
@@ -6,9 +6,9 @@ import unittest
 from unittest.mock import patch
 from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import QApplication, QPushButton
-from dochelper.history import HistoryDialog, releases
-from dochelper import CHANGELOG, __version__, windows_version
-from dochelper.window import Window
+from docami.history import HistoryDialog, releases
+from docami import CHANGELOG, __version__, windows_version
+from docami.window import Window
 from test_documents import setUpModule
 from ui_helpers import ROOT
 
@@ -33,7 +33,7 @@ class HistoryTests(unittest.TestCase):
             dialog=QApplication.activeModalWidget()
             opened.append(isinstance(dialog,HistoryDialog))
             if dialog:
-                if os.getenv("DOCHELPER_SCREENSHOTS"):
+                if os.getenv("DOCAMI_SCREENSHOTS"):
                     dialog.grab().save(str(ROOT/"output"/"beta-history.png"))
                 dialog.accept()
         QTimer.singleShot(100,inspect)
@@ -61,13 +61,13 @@ class HistoryTests(unittest.TestCase):
             w.restore_session()
             popup.assert_not_called()
             major,minor,patch_number,_ = windows_version(__version__)
-            with patch("dochelper.shell.__windows_version__",(major,minor,patch_number+1,1)):
+            with patch("docami.shell.__windows_version__",(major,minor,patch_number+1,1)):
                 w.restore_session()
                 w.restore_session()
                 popup.assert_called_once()
             w.restore_session()
             popup.assert_called_once()
-            with patch("dochelper.shell.__windows_version__",(major,minor+1,0,1)):
+            with patch("docami.shell.__windows_version__",(major,minor+1,0,1)):
                 w.restore_session()
                 w.restore_session()
             self.assertEqual(popup.call_count,2)

@@ -13,7 +13,7 @@ from PySide6.QtWidgets import QApplication, QMessageBox
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
-from dochelper import github_releases as github, installer, updates, __version__
+from docami import github_releases as github, installer, updates, __version__
 import main as entry
 
 
@@ -39,7 +39,8 @@ def managed_window(home, source, target):
     with (patch.object(sys, "frozen", True, create=True), patch.object(sys, "executable", str(target)),
           patch.object(sys, "argv", [str(target), "--updated", token]),
           patch.object(entry, "QApplication", return_value=app),
-          patch.object(entry, "QStandardPaths") as paths, patch("dochelper.shell.QStandardPaths", paths),
+          patch.object(entry.windows_brand, "refresh"), patch.object(entry.windows_registration, "refresh"),
+          patch.object(entry, "QStandardPaths") as paths, patch("docami.shell.QStandardPaths", paths),
           patch.object(updates, "source_path", return_value=source)):
         paths.writableLocation.return_value = str(home)
         if entry.main() or passed != [True]:
@@ -50,17 +51,24 @@ def simulate_github(source, cache, key, previous):
     """Выдаём реальные файлы локального пакета вместо ответов GitHub."""
     manifest = updates.metadata(source, key)[0]
     tag = "v" + manifest.version
+    repo = "eweyone/Docami"
+    releases = github.API + "repos/" + repo + "/releases"
+    base = f"https://github.com/{repo}/releases/download/{tag}/"
     files = {path.name: path for path in (source/"latest.json", source/"latest.sig",
                                           source/"releases"/manifest.filename)}
-    urls = {github.DOWNLOADS + tag + "/" + name: path for name, path in files.items()}
+    urls = {base + name: path for name, path in files.items()}
     item = dict(draft=False, prerelease="b" in manifest.version, tag_name=tag,
                 published_at="2026-12-30T00:00:00Z",
                 assets=[dict(name=p.name, state="uploaded", browser_download_url=url)
                         for url, p in urls.items()])
 
     def respond(url):
-        if url == github.API + "?per_page=20":
+        if url == github.API + github.LOOKUP:
+            return BytesIO(json.dumps(dict(id=github.REPOSITORY_ID, full_name=repo)).encode())
+        if url == releases + "?per_page=20":
             return BytesIO(json.dumps([item]).encode())
+        if url == releases + "/latest":
+            return BytesIO(json.dumps(item).encode())
         return urls[url].open("rb")
 
     remote = updates.source_path()
@@ -92,7 +100,7 @@ def main():
         helper = cache / "apply.exe"
         helper.write_bytes(target.read_bytes())
         with patch.object(sys, "frozen", True, create=True), patch.object(sys, "executable", str(helper)), \
-                patch.object(QMessageBox, "warning") as warn:
+                patch.object(QMessageBox, "warning") as warn, patch.object(entry.windows_registration, "refresh"):
             if installer.helper(home, previous, restart=False):
                 raise ValueError(warn.call_args)
         updates.validate_file(target, release)
