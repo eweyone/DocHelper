@@ -4,7 +4,7 @@ from PySide6.QtGui import QColor, QLinearGradient, QPainter
 from PySide6.QtWidgets import QWidget
 
 from time import monotonic
-from .progress import Progress
+from .progress import Progress, size_text
 from .document_menu import EXCEL, GRID_PAIRS
 
 
@@ -74,10 +74,15 @@ class Meter(Skeleton):
         detail = f"Время работы — {elapsed//60:02}:{elapsed%60:02}"
         if total:
             if unit == "МБ":
-                detail = f"{done/1024**2:.1f} из {total/1024**2:.1f} МБ".replace(".", ",")
+                detail = size_text(total, done)
             else:
                 detail = f"{unit}   {done} из {total}"
         width = self.width()
+        description = f"{title}. {detail}"
+        if total:
+            description += f" · {100*done//total} %"
+        if self.accessibleName() != description:
+            self.setAccessibleName(description)
         accent = QColor("#efefef" if self.dark else "#405bd0")
         p.save()
         p.setPen(QColor("#d4d4d4" if self.dark else "#52637d"))

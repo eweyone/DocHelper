@@ -222,6 +222,23 @@ class UpdateTests(unittest.TestCase):
         with self.assertRaises(u.UpdateError):
             u.check(self.source, self.cache, self.pub)
 
+    def test_prepare_install_before_closing(self):
+        self.stage()
+        key = self.root / "test.pub"
+        key.write_bytes(self.pub)
+        with (patch.object(installer, "managed", return_value=True), patch.object(installer, "PUBLIC_KEY", key),
+              patch.object(installer, "launch") as launch):
+            installer.begin(self.home, True, self.release)
+            helper = self.cache/"apply.exe"
+            self.assertEqual(helper.read_bytes(), self.target.read_bytes())
+            launch.assert_called_once_with(helper, "--apply-update", "restart")
+            launch.reset_mock()
+            (self.cache/"candidate.exe").write_bytes(b"damaged")
+            with self.assertRaises(u.UpdateError):
+                installer.begin(self.home, True, self.release)
+            launch.assert_not_called()
+            self.assertEqual(self.target.read_bytes(), b"old")
+
     def test_managed_lock_and_helper(self):
         self.stage()
         lock = installer.instance_lock(self.home)

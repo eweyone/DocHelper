@@ -9,7 +9,7 @@ from PySide6.QtWidgets import QMessageBox, QPlainTextEdit, QWidget
 
 from . import NAME, __version__, installer, updates
 from .loading import Skeleton, Meter
-from .progress import Progress
+from .progress import Progress, size_text
 from .appearance import Switch
 from .widgets import box, row, label, button, panel
 
@@ -133,7 +133,7 @@ class Updates(QObject):
             return
         self.downloading = True
         release, source, cache = self.available, self.source, self.cache
-        self.run(lambda: updates.download(source, cache, release), "Загружаю и проверяю файлы…")
+        self.run(lambda: updates.download(source, cache, release), "Скачиваем обновление")
 
     def run(self, work, status):
         self.busy = True
@@ -162,7 +162,8 @@ class Updates(QObject):
             self.status = error
         elif self.downloading:
             self.ready = True
-            self.status = "Подпись и файл проверены. Можно установить обновление."
+            self.status = (f"Загружено {size_text(self.available.size)}  ·  100 %. "
+                           "Подпись и файл проверены. Можно установить обновление.")
         else:
             self.settings.setValue("updates/last", datetime.now().strftime("%d.%m.%Y в %H:%M"))
             if self.available != result:
@@ -204,16 +205,27 @@ class Updates(QObject):
                     "Продолжить без сохранения?", QMessageBox.Yes | QMessageBox.No,
                     QMessageBox.No) != QMessageBox.Yes:
                 return False
+        self.settings.sync()
+        if restart:
+            self.installing = True
+            self.progress = Progress("Подготавливаем установку…")
+            self.status = "После подготовки Docami закроется и откроется в новой версии."
+            self.window.run(lambda: installer.begin(self.home, True, self.available),
+                            lambda _: self.window.close(), self.prepared, self.progress)
+            self.changed.emit()
+            return True
         try:
-            self.settings.sync()
-            installer.begin(self.home, restart)
+            installer.begin(self.home, False)
         except (OSError, updates.UpdateError) as exc:
             QMessageBox.warning(self.window, "Обновления", f"Не удалось начать установку.\n{exc}")
             return False
         self.installing = True
-        if restart:
-            self.window.close()
         return True
+
+    def prepared(self, failed):
+        if failed:
+            self.installing = self.ready = False
+            self.status = "Подготовка прервана. Проверьте обновления и повторите загрузку."
 
     def on_close(self):
         self.hourly.stop()
@@ -259,9 +271,6 @@ class UpdatePage(QWidget):
         actions.addStretch()
         self.close_btn = button(actions, "Позже", self.defer)
         self.action = button(actions, "", self.perform, "primary")
-        self.pending_action = Skeleton()
-        self.pending_action.setFixedSize(145, 41)
-        actions.addWidget(self.pending_action)
         self.action.setAutoDefault(False)
         control.changed.connect(self.refresh)
         self.refresh()
@@ -273,27 +282,26 @@ class UpdatePage(QWidget):
         self.status.setVisible(not c.busy or c.status.startswith("Ожидаю"))
         self.meter.state = c.progress
         self.meter.setAccessibleName(c.progress.value[0])
-        self.meter.setVisible(c.busy)
+        self.meter.setVisible(c.busy or c.installing)
         self.last.setVisible(c.installed and c.source is not None)
         self.check.setVisible(c.installed and c.source is not None)
-        self.check.setEnabled(not c.busy)
+        self.check.setEnabled(not c.busy and not c.installing)
         checking = c.busy and not c.downloading
         self.pending_notes.setVisible(checking)
-        self.pending_action.setVisible(c.busy)
         self.notes.setVisible(bool(release) and not checking)
-        self.close_btn.setVisible(bool(release) and not c.later)
+        self.close_btn.setVisible(bool(release) and not c.later and not c.installing)
         if c.source is None:
             self.title.setText("Автономная версия")
             self.action.hide()
             return
         last = c.settings.value("updates/last", "ещё не выполнялась")
         self.last.setText(f"Последняя успешная проверка — {last}")
-        self.action.setVisible(bool(release) and not c.busy)
+        self.action.setVisible(bool(release) and not c.busy and not c.installing)
         self.action.setEnabled(not c.busy and not c.window.job)
         self.title.setText("Обновления")
         if release:
             word = "Возврат к версии" if release.rollback_from else "Доступно обновление до версии"
-            self.title.setText(f"{word} {release.version}  ·  {release.size / 1024**2:.1f} МБ")
+            self.title.setText(f"{word} {release.version}  ·  {size_text(release.size)}")
             self.notes.setPlainText(release.notes)
             self.action.setText("Установить и перезапустить" if c.ready else "Загрузить")
         self.action.setToolTip("Дождитесь завершения обработки." if c.window.job else "")

@@ -5,6 +5,14 @@ from time import monotonic
 _current = ContextVar("progress", default=None)
 
 
+def size_text(total, done=None):
+    for divisor, unit in ((1024**2, "МБ"), (1024, "КБ"), (1, "Б")):
+        if total >= divisor or divisor == 1:
+            values = (total,) if done is None else (done, total)
+            numbers = (f"{value/divisor:.1f}" if divisor > 1 else str(value) for value in values)
+            return " из ".join(numbers).replace(".", ",") + " " + unit
+
+
 class Progress:
     def __init__(self, title):
         self.started = monotonic()

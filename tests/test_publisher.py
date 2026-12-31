@@ -50,6 +50,18 @@ class PublisherTests(unittest.TestCase):
                 p.main(["prepare", "--open"])
             self.assertEqual(open_folder.call_count, 1)
 
+    def test_local_release_simulation(self):
+        from check_update_package import simulate_github
+        exe = p.DIST / "Docami-test.exe"
+        exe.write_bytes(b"synthetic build")
+        p.record_build(exe)
+        p.prepare()
+        package, = p.OUT.iterdir()
+        cache = p.DIST / "updates"
+        release = simulate_github(package, cache, p.PUBLIC_KEY.read_bytes(), "0.0.1b")
+        self.assertEqual(release.version, p.__version__)
+        self.assertEqual((cache / "candidate.exe").read_bytes(), exe.read_bytes())
+
     def test_signed_rollback_and_build_binding(self):
         exe = p.DIST / "Docami-test.exe"
         with patch.object(p, "__version__", "0.0.1b"):

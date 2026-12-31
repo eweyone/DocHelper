@@ -63,11 +63,23 @@ def install(home, source, desktop=None):
     return target
 
 
-def begin(home, restart):
+def begin(home, restart, expected=None):
     if not managed(home):
         raise UpdateError(f"Сначала установите {TITLE} в профиль Windows.")
     helper = home / "updates" / "apply.exe"
-    shutil.copyfile(home / NAME, helper)
+    if expected is not None:
+        # Отказ до закрытия окна сохраняет работу, если кэш был повреждён.
+        report("Проверяем пакет обновления…")
+        if staged(helper.parent, PUBLIC_KEY.read_bytes()) != expected:
+            raise UpdateError("Пакет обновления изменился. Повторите проверку.")
+    with TemporaryDirectory(dir=helper.parent) as tmp:
+        copy = Path(tmp) / helper.name
+        copy_with_progress(home / NAME, copy, "Подготавливаем установку")
+        report("Проверяем файлы установщика…")
+        if digest(copy) != digest(home / NAME):
+            raise UpdateError("Не удалось проверить копию установщика.")
+        copy.replace(helper)
+    report("Запускаем установку…")
     launch(helper, "--apply-update", "restart" if restart else "close")
 
 

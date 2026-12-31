@@ -383,6 +383,47 @@ class LoadingTests(unittest.TestCase):
         p.sync.click()
         self.assertEqual(bars[0].value(), bars[1].value())
 
+    def test_install_progress_only_in_settings(self):
+        from docami import installer
+        from docami.progress import report
+        w = self.window
+        c = w.updates
+        panel = w.update_page
+        c.installed = c.ready = True
+        c.source = self.root
+        c.available = Release(1, "0.5.3b", 54000000, "0"*64, "Пример локального обновления.")
+        w.open_settings(True)
+        c.changed.emit()
+        with patch.object(installer, "begin", side_effect=installer.UpdateError("Повреждён файл")):
+            panel.action.click()
+            wait(w)
+        self.assertEqual(self.errors, ["Повреждён файл"])
+        self.assertTrue(w.isVisible())
+        self.assertFalse(panel.meter.isVisible())
+        self.assertEqual(panel.action.text(), "Загрузить")
+        c.ready = True
+        c.changed.emit()
+        started, resume = Event(), Event()
+
+        def prepare(*args):
+            report("Подготавливаем установку", 34560000, 54000000, "МБ")
+            started.set()
+            resume.wait(8)
+
+        with patch.object(installer, "begin", side_effect=prepare), patch.object(w, "close") as close:
+            panel.action.click()
+            try:
+                self.assertTrue(started.wait(3))
+                self.assertTrue(panel.meter.isVisible())
+                self.assertFalse(panel.action.isVisible())
+                self.assertFalse(w.pages.isEnabled())
+                self.capture(w, "install")
+                close.assert_not_called()
+            finally:
+                resume.set()
+                wait(w)
+            close.assert_called_once()
+
     def test_update_placeholders(self):
         c = self.window.updates
         c.installed = True
@@ -395,7 +436,8 @@ class LoadingTests(unittest.TestCase):
         c.changed.emit()
         self.capture(panel, "check")
         self.assertTrue(panel.pending_notes.timer.isActive())
-        self.assertTrue(panel.pending_action.timer.isActive())
+        self.assertFalse(panel.action.isVisible())
+        self.assertFalse(hasattr(panel, "pending_action"))
         self.assertFalse(self.page.loading.isVisible())
         c.available = Release(1, "1.0.0b", 54000000, "0"*64, "Пример локального обновления для проверки интерфейса.")
         c.busy = False
@@ -405,16 +447,19 @@ class LoadingTests(unittest.TestCase):
         c.busy = True
         c.downloading = True
         c.status = "Загружаю и проверяю файлы…"
-        c.progress.value = ("Загрузка обновления", 40500000, 54000000, "МБ")
+        c.progress.value = ("Скачиваем обновление", 40500000, 54000000, "МБ")
         c.changed.emit()
         self.capture(panel, "download")
         self.assertTrue(panel.notes.isVisible())
         self.assertFalse(panel.pending_notes.timer.isActive())
-        self.assertTrue(panel.pending_action.isVisible())
+        self.assertFalse(panel.action.isVisible())
+        panel.meter.grab()
+        self.assertIn("38,6 из 51,5 МБ", panel.meter.accessibleName())
+        self.assertIn("75 %", panel.meter.accessibleName())
         c.busy = False
         c.ready = True
         c.status = "Подпись и файл проверены. Можно установить обновление."
         c.changed.emit()
         self.capture(panel, "download", ready=True)
-        self.assertFalse(panel.pending_action.timer.isActive())
+        self.assertFalse(panel.meter.timer.isActive())
         self.assertTrue(panel.action.isVisible())

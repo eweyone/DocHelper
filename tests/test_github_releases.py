@@ -76,6 +76,23 @@ class GitHubTests(unittest.TestCase):
         self.assertEqual(self.urls[-1], self.base + self.release.filename)
         self.assertEqual(u.staged(self.cache, self.public, "0.4.2b"), self.release)
 
+    def test_progress_matches_actual_bytes_and_cache(self):
+        self.content = bytes(180001)
+        release = replace(self.release, size=len(self.content), sha256=sha256(self.content).hexdigest())
+        self.publish(release)
+        self.check()
+        with patch.object(u, "report") as progress:
+            u.download(self.source, self.cache, release)
+            snapshots = [item.args[1:] for item in progress.call_args_list if len(item.args) == 4]
+            self.assertEqual(snapshots[0], (0, release.size, "МБ"))
+            self.assertEqual(snapshots[1], (65536, release.size, "МБ"))
+            self.assertEqual(snapshots[2], (131072, release.size, "МБ"))
+            self.assertEqual(snapshots[-1], (release.size, release.size, "МБ"))
+            requests = len(self.urls)
+            u.download(self.source, self.cache, release)
+            self.assertEqual(len(self.urls), requests)
+            self.assertEqual(progress.call_args.args[1:], snapshots[-1])
+
     def test_renamed_repo(self):
         self.repo = "eweyone/AnotherName"
         self.base = f"https://github.com/{self.repo}/releases/download/v0.4.3b/"

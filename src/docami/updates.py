@@ -147,7 +147,9 @@ def check(source, cache, key, current=__version__):
 
 def download(source, cache, release):
     target = cache / "candidate.exe"
+    report("Скачиваем обновление", 0, release.size, "МБ")
     if target.exists() and target.stat().st_size == release.size and digest(target) == release.sha256:
+        report("Обновление уже загружено", release.size, release.size, "МБ")
         return
     if shutil.disk_usage(cache).free < release.size * 2 + 64 * 1024**2:
         raise UpdateError("Недостаточно места для загрузки и резервной копии.")
@@ -156,20 +158,22 @@ def download(source, cache, release):
                   else (source / "releases" / release.filename).open("rb"))
         with opened as stream:
             left = release.size
-            report("Загрузка обновления", 0, release.size, "МБ")
+            # HTTPResponse.read может ждать заполнения целого буфера на медленной сети.
+            read = getattr(stream, "read1", stream.read)
             while left:
-                chunk = stream.read(min(left, 1024**2))
+                chunk = read(min(left, 64*1024))
                 if not chunk:
                     raise UpdateError("Файл обновления скопирован не полностью.")
                 tmp.write(chunk)
                 left -= len(chunk)
-                report("Загрузка обновления", release.size-left, release.size, "МБ")
+                report("Скачиваем обновление", release.size-left, release.size, "МБ")
             if stream.read(1):
                 raise UpdateError("Неверный размер обновления.")
         tmp.close()
         report("Проверка загруженного файла…")
         validate_file(Path(tmp.name), release)
         Path(tmp.name).replace(target)
+        report("Обновление загружено", release.size, release.size, "МБ")
 
 
 def staged(cache, key, current=__version__):

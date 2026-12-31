@@ -10,6 +10,7 @@ from unittest.mock import patch
 from test_documents import setUpModule
 from ui_helpers import ROOT, wait
 from PySide6.QtCore import QFile, QStandardPaths
+from PySide6.QtNetwork import QLocalSocket
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
@@ -225,6 +226,16 @@ class ProfileTests(unittest.TestCase):
         self.addCleanup(busy.unlock)
         server = instance.listen(window)
         self.assertTrue(server.isListening(), server.errorString())
+        window.document_comparison.paths = [self.company, None]
+        socket = QLocalSocket()
+        socket.connectToServer(instance.channel(self.home))
+        self.assertTrue(socket.waitForConnected(1000))
+        socket.write(b"uninstall\n")
+        socket.flush()
+        QTest.qWait(120)
+        self.assertTrue(window.isVisible())
+        self.assertFalse(window.updates.later)
+        window.document_comparison.paths = [None, None]
         close = window.close
 
         def accept():

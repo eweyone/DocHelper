@@ -23,14 +23,16 @@ def copy_missing(source, destination):
     profile_files.check_path(source)
     profile_files.check_path(destination)
     if not source.is_file() or destination.exists():
-        return
+        return None
     destination.parent.mkdir(exist_ok=True)
     with TemporaryDirectory(dir=destination.parent) as temp:
         copy = Path(temp) / destination.name
         shutil.copyfile(source, copy)
-        if digest(copy) != digest(source):
+        checksum = digest(copy)
+        if checksum != digest(source):
             raise UpdateError("Не удалось проверить перенос настроек.")
         copy.rename(destination)
+        return checksum
 
 
 def migrate(home, token=None):
@@ -53,8 +55,8 @@ def migrate(home, token=None):
     if target.exists() and digest(target) != digest(source):
         raise UpdateError("В новом профиле уже есть другая версия. Откройте её из меню «Пуск».")
     (home / "updates").mkdir(exist_ok=True)
-    for name in (*profile_files.PERSONAL, "updates/seen.json"):
-        copy_missing(old / name, home / name)
+    copied = {name: copy_missing(old / name, home / name) for name in profile_files.PERSONAL}
+    copy_missing(old / "updates/seen.json", home / "updates/seen.json")
     copy_missing(old / "backup" / source.name, home / "backup" / target.name)
     created = not target.exists()
     installer.install(home, source)
@@ -69,9 +71,10 @@ def migrate(home, token=None):
         raise UpdateError("Открытие Docami занимает больше времени. Проверьте окно приложения.")
     if token:
         (old / "updates" / token).touch()
-    for name in profile_files.PERSONAL:
+    # Новое окно уже могло обновить свои настройки. Сверяем исходник со снимком до запуска.
+    for name, checksum in copied.items():
         with suppress(OSError):
-            if (home / name).is_file() and (old / name).read_bytes() == (home / name).read_bytes():
+            if checksum and (home / name).is_file() and digest(old / name) == checksum:
                 (old / name).unlink()
 
 
