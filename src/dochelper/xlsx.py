@@ -53,9 +53,10 @@ def insert_ordered(parent, node, key):
 
 
 class SheetXML:
-    def __init__(self, doc, name, strings):
+    def __init__(self, doc, name, strings, state="visible"):
         self.doc = doc
         self.name = name
+        self.state = state
         self.rows = {int(row.getAttribute("r")): row for row in elements(child(doc.documentElement, "sheetData"), "row")}
         self.cells = {c.getAttribute("r"): c for row in self.rows.values() for c in elements(row, "c")}
         self.strings = strings
@@ -194,7 +195,7 @@ class Workbook:
                 name = entry.getAttribute("name")
                 part = links[entry.getAttribute("r:id")]
                 part = part.lstrip("/") if part.startswith("/") else posixpath.normpath(f"xl/{part}")
-                self.sheets[name] = SheetXML(self.xml(part), name, strings)
+                self.sheets[name] = SheetXML(self.xml(part), name, strings, entry.getAttribute("state") or "visible")
                 self.sheet_parts[name] = part
         except (OSError, KeyError, BadZipFile, ExpatError, IndexError, ValueError) as error:
             raise ReportError(f"Не удалось открыть книгу XLSX {self.path.name}.") from error

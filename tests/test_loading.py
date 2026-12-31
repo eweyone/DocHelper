@@ -7,8 +7,10 @@ import unittest
 from unittest.mock import patch
 
 from test_documents import pdf, setUpModule, word
-from test_parallel import examples
+from test_parallel import examples, book
 from ui_helpers import ROOT, wait
+from PySide6.QtCore import QSizeF
+from PySide6.QtGui import QPageSize, QPainter, QPdfWriter
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QFileDialog
 
@@ -175,6 +177,103 @@ class LoadingTests(unittest.TestCase):
             self.assertIsNone(page.result)
             self.capture(self.window, "conversion-error", ready=True)
             chooser.assert_called_once()
+
+    def test_excel_export_modes(self):
+        source = book(self.root/"Данные.xlsx", {"Цены": [{"A": "Код", "B": "Цена"}, {"A": "003", "B": 23}]})
+        self.window.convert_link.click()
+        self.window.resize(900, 590)
+        p = self.window.conversion
+        p.pick([source])
+        wait(self.window)
+        self.assertFalse(p.displayed.isVisible())
+        p.choose("csv")
+        self.assertTrue(p.displayed.isChecked())
+        self.assertTrue(p.displayed.isVisible())
+        self.during_job(p.action, "values", p.loading)
+        self.assertFalse(self.errors)
+        self.capture(p.preview, "values", ready=True)
+        p.preview.back.click()
+        p.displayed.click()
+        self.assertIsNone(p.result)
+        p.choose("txt")
+        self.assertFalse(p.displayed.isChecked())
+        self.assertIn("Исходные", p.hint.text())
+        self.assertEqual(self.window.pages.currentWidget().verticalScrollBar().maximum(), 0)
+        source.write_bytes(b"bad")
+        self.during_job(p.action, "values-error", p.loading)
+        self.assertTrue(self.errors)
+        self.assertTrue(p.action.isEnabled())
+        self.assertFalse(p.displayed.isChecked())
+
+    def test_pdf_layout_and_scan_error(self):
+        source = pdf(self.root/"Скан.pdf", [""])
+        self.window.convert_link.click()
+        p = self.window.conversion
+        p.pick([source])
+        self.during_job(p.action, "pdf-word", p.loading)
+        self.capture(p.preview, "pdf-word", ready=True)
+        self.assertFalse(self.errors)
+        p.preview.back.click()
+        p.keep_layout.click()
+        self.during_job(p.action, "scan-error", p.loading)
+        self.assertIn("слоя", self.errors.pop())
+        self.assertTrue(p.keep_layout.isEnabled())
+        p.keep_layout.click()
+        self.assertTrue(p.action.isEnabled())
+
+    def test_linked_pages(self):
+        files = [self.root/"Краткая версия.pdf", self.root/"Полная версия.pdf"]
+        for path, heights in zip(files, ((600, 1200, 780), (1250, 580, 780, 740))):
+            writer = QPdfWriter(str(path))
+            writer.setResolution(72)
+            with QPainter() as painter:
+                for i, height in enumerate(heights):
+                    writer.setPageSize(QPageSize(QSizeF(540, height), QPageSize.Point))
+                    if not i:
+                        painter.begin(writer)
+                    else:
+                        writer.newPage()
+                    for y in range(45, height-40, 54):
+                        painter.drawText(38, y, f"Страница {i+1}     Раздел {y//54+1}     Условия договора")
+                painter.end()
+            del writer
+        p = self.page
+        p.pick(0, files)
+        self.during_job(p.start, "scroll", p.loading)
+        self.assertFalse(self.errors)
+        left, right = p.views
+        bars = [v.verticalScrollBar() for v in p.views]
+        self.assertEqual(len(left.slots), 4)
+        for zoom in (0, 2):
+            p.scale.setCurrentIndex(zoom)
+            QApplication.processEvents()
+            self.assertLessEqual(abs(bars[0].maximum()-bars[1].maximum()), 1)
+            for n, shorter in enumerate((left, right)):
+                scale = shorter.transform().m22()
+                y = round(shorter.pages[n].bottom()*scale-shorter.viewport().height()+95)
+                bars[n].setValue(y)
+                self.assertEqual(bars[0].value(), bars[1].value())
+                def bottom():
+                    return shorter.mapFromScene(shorter.pages[n].bottomLeft()+shorter.page_offset(n)).y()
+                edge = bottom()
+                self.assertLess(edge, shorter.viewport().height())
+                bars[1-n].setValue(y+45)
+                self.assertAlmostEqual(bottom(), edge, delta=1)
+                if not n and zoom == 0:
+                    self.capture(self.window, "scroll", ready=True)
+                bars[n].setValue(round(shorter.slots[n+1].top()*scale))
+                for view in p.views:
+                    self.assertLessEqual(abs(view.mapFromScene(view.pages[n+1].topLeft()).y()), 1)
+            bars[1].setValue(bars[1].maximum())
+            self.assertAlmostEqual(bars[0].value(), bars[0].maximum(), delta=1)
+            bars[0].setValue(0)
+            self.assertEqual(bars[1].value(), 0)
+        p.sync.click()
+        self.assertEqual(len(left.slots), 3)
+        bars[0].setValue(150)
+        self.assertEqual(bars[1].value(), 0)
+        p.sync.click()
+        self.assertEqual(bars[0].value(), bars[1].value())
 
     def test_update_placeholders(self):
         c = self.window.updates

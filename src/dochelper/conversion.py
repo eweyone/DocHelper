@@ -19,7 +19,7 @@ from .files import ReportError
 from .grid_diff import read_lines
 from .progress import report, copy_with_progress
 from .legacy_word import read_doc
-from .pdf_copy import prepare_copy
+from .pdf_copy import pdf_to_word
 from .word_preview import word_pdf
 
 IMAGES = {".png", ".jpg", ".jpeg"}
@@ -160,12 +160,7 @@ def pdf_images(source, target, first, last, quality):
     return target.with_suffix(".zip")
 
 
-def convert(paths, kind, folder, *, first=1, last=0, quality=92,
-            sheet=None, orientation=0, fit=False):
-    """folder создаётся заново для каждой операции и не содержит оригиналов."""
-    import pypdfium2 as pdf
-    if kind not in formats(paths) or len(paths) > 150:
-        raise ReportError("Выберите один документ или до 150 изображений.")
+def copy_sources(paths, folder):
     copies = []
     total = 0
     for i, original in enumerate(paths):
@@ -177,58 +172,75 @@ def convert(paths, kind, folder, *, first=1, last=0, quality=92,
         shutil.copyfile(original, copy)
         report("Подготовка файлов", i+1, len(paths), "Скопировано")
         copies.append(copy)
+    return copies
+
+
+def export_pdf(source, copies, target, sheet, orientation, fit):
+    """По возможности печатаем копию через Office. Проверяем PDF любого движка."""
+    import pypdfium2 as pdf
+    engine = None
+    ext = source.suffix
+    if ext in (".xlsx", ".docx"):
+        report("Экспорт в PDF…")
+        options = {}
+        if ext == ".xlsx":
+            if sheet and sheet not in sheet_names(source):
+                raise ReportError("Лист недоступен. Выберите книгу заново.")
+            options = dict(sheet=sheet, orientation=orientation, fit=fit)
+        printed = target.with_name("office.pdf")
+        engine = office.export_pdf(source, printed, **options)
+        if engine:
+            target = printed
+        elif ext == ".docx":
+            target.write_bytes(word_pdf(source)[0])
+        else:
+            simple_pdf(source, target, sheet, orientation, fit)
+    elif ext in IMAGES:
+        images_to_pdf(copies, target)
+    else:
+        simple_pdf(source, target, None, 0, False)
+    with pdf.PdfDocument(target) as book:
+        if not len(book):
+            raise ReportError("Не удалось сформировать PDF.")
+    return Result(target, engine or NAME)
+
+
+def convert(paths, kind, folder, *, first=1, last=0, quality=92,
+            sheet=None, orientation=0, fit=False, displayed=True):
+    """folder создаётся заново для каждой операции и не содержит оригиналов."""
+    import pypdfium2 as pdf
+    if kind not in formats(paths) or len(paths) > 150:
+        raise ReportError("Выберите один документ или до 150 изображений.")
+    copies = copy_sources(paths, folder)
     report("Конвертация документа…")
     source = copies[0]
     ext = source.suffix
     target = folder / ("result.docx" if kind == "editable" else "result."+kind)
-    engine = NAME
     try:
         if ext == ".doc":
             text = read_doc(source)
             if kind == "txt":
                 target.write_text(text, encoding="utf-8-sig")
-                return Result(target, engine)
+                return Result(target, NAME)
             source = folder/"text.docx"
             text_to_word(text, source)
             if kind == "docx":
-                return Result(source, engine)
+                return Result(source, NAME)
             ext = ".docx"
         if ext in (".xlsx", ".docx"):
             with ZipFile(source) as book:
                 if sum(i.file_size for i in book.infolist()) > 128*1024**2:
                     raise ReportError("Распакованный документ превышает 128 МБ.")
-        if kind == "pdf" and ext != ".xlsx":
-            orientation, fit = 0, False
         if kind == "pdf":
-            office_engine = None
-            if ext in (".xlsx", ".docx"):
-                report("Экспорт в PDF…")
-            if ext == ".xlsx":
-                if sheet and sheet not in sheet_names(source):
-                    raise ReportError("Лист недоступен. Выберите книгу заново.")
-                office_engine = office.export_pdf(source, folder/"office.pdf",
-                                                  sheet=sheet, orientation=orientation, fit=fit)
-            elif ext == ".docx":
-                office_engine = office.export_pdf(source, folder/"office.pdf")
-            if office_engine:
-                target, engine = folder/"office.pdf", office_engine
-            elif ext in IMAGES:
-                images_to_pdf(copies, target)
-            elif ext == ".docx":
-                target.write_bytes(word_pdf(source)[0])
-            else:
-                simple_pdf(source, target, sheet, orientation, fit)
-            with pdf.PdfDocument(target) as book:
-                if not len(book):
-                    raise ReportError("Не удалось сформировать PDF.")
+            return export_pdf(source, copies, target, sheet, orientation, fit)
         elif ext == ".pdf" and kind == "docx":
-            prepare_copy(read_document(source), target)
+            pdf_to_word(source, target)
         elif ext == ".pdf" and kind in ("jpg", "png"):
             target = pdf_images(source, target, first, last, quality)
         elif ext in IMAGES:
             save_image(load_image(source), target, quality)
         elif ext == ".xlsx":
-            export_sheet(source, target, sheet)
+            export_sheet(source, target, sheet, displayed=displayed)
         elif ext == ".csv":
             csv_to_excel(source, target)
         else:
@@ -244,7 +256,7 @@ def convert(paths, kind, folder, *, first=1, last=0, quality=92,
                 text_to_word(text, target)
     except (BadZipFile, ParseError, csv.Error, KeyError, ValueError, pdf.PdfiumError) as exc:
         raise ReportError("Проверьте формат, целостность и защиту исходного файла.") from exc
-    return Result(target, engine)
+    return Result(target, NAME)
 
 
 def save_result(result, destination):

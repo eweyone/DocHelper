@@ -4,6 +4,9 @@ import sys
 from tempfile import NamedTemporaryFile
 from zipfile import ZipFile, ZIP_DEFLATED
 
+from PySide6.QtCore import QBuffer, QIODevice
+from PySide6.QtGui import QImage
+
 from dochelper.files import ReportError
 from dochelper import ROOT
 from .progress import report
@@ -53,6 +56,41 @@ def write_copy(doc, target):
 
 
 def prepare_copy(doc, target):
+    """В окне сравнения уже есть страницы без отметок."""
+    return write_pages(zip(doc.pages, doc.dimensions, strict=True), len(doc.pages), target)
+
+
+def render_pages(book):
+    """Одна страница в памяти, без разбора текста или повторного JPEG-сжатия."""
+    for index in range(len(book)):
+        page = book[index]
+        try:
+            size = page.get_size()
+            if min(size) <= 0:
+                raise ReportError("Неверный размер страницы PDF.")
+            bitmap = page.render(scale=min(300/72, 3500/max(size)), rev_byteorder=True)
+            try:
+                image = QImage(bitmap.buffer, bitmap.width, bitmap.height, bitmap.stride, QImage.Format_RGB888)
+                buf = QBuffer()
+                buf.open(QIODevice.WriteOnly)
+                if not image.save(buf, "PNG"):
+                    raise ReportError("Не удалось сохранить страницу PDF.")
+            finally:
+                bitmap.close()
+        finally:
+            page.close()
+        yield bytes(buf.data()), size
+
+
+def pdf_to_word(source, target):
+    import pypdfium2 as pdf
+    with pdf.PdfDocument(source) as book:
+        if not 1 <= len(book) <= 150:
+            raise ReportError("Для копирования в Word выберите PDF от 1 до 150 страниц.")
+        return write_pages(render_pages(book), len(book), target)
+
+
+def write_pages(pages, count, target):
     """Формируем DOCX в рабочей папке до выбора места сохранения."""
     if target.exists():
         raise ReportError("Файл с таким именем уже существует. Укажите новое имя.")
@@ -64,12 +102,13 @@ def prepare_copy(doc, target):
             archive.writestr("[Content_Types].xml",TYPES)
             archive.writestr("_rels/.rels",f'<Relationships xmlns="{PACKAGE}"><Relationship Id="rId1" '
                              f'Type="{OFFICE}/officeDocument" Target="word/document.xml"/></Relationships>')
-            for i,(page,(width,height)) in enumerate(zip(doc.pages,doc.dimensions),1):
-                report("Создание Word", i-1, len(doc.pages), "Страниц готово")
+            report("Создание Word", 0, count, "Страниц готово")
+            for i,(page,(width,height)) in enumerate(pages,1):
                 scale = min(1,1584/max(width,height))
-                parts.append(picture(i,width*scale,height*scale,i==len(doc.pages)))
+                parts.append(picture(i,width*scale,height*scale,i==count))
                 links.append(f'<Relationship Id="rId{i}" Type="{OFFICE}/image" Target="media/page{i}.png"/>')
                 archive.writestr(f"word/media/page{i}.png",page)
+                report("Создание Word", i, count, "Страниц готово")
             archive.writestr("word/_rels/document.xml.rels",
                              f'<Relationships xmlns="{PACKAGE}">{"".join(links)}</Relationships>')
             archive.writestr("word/document.xml",f"""<w:document

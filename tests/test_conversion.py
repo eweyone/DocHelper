@@ -4,10 +4,11 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 from zipfile import ZipFile
+from xml.etree import ElementTree as ET
 
 import pypdfium2 as pdf
 from PySide6.QtCore import Qt
-from PySide6.QtGui import QImage
+from PySide6.QtGui import QImage, QPainter, QPageSize, QPdfWriter
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QFileDialog, QLabel
 
@@ -17,6 +18,7 @@ from dochelper.convert_text import text_from_word, text_to_word, csv_to_excel
 from dochelper.files import ReportError
 from dochelper.window import Window
 from dochelper.result_preview import read_page
+from dochelper.progress import Progress
 from dochelper.xlsx import Workbook
 from test_documents import setUpModule, pdf as make_pdf
 from test_parallel import book
@@ -121,6 +123,128 @@ class ConversionTests(unittest.TestCase):
         page.choices["csv"][0].click()
         self.assertEqual(page.sheet.currentData(), "Один")
         self.assertFalse(page.orientation.isVisible())
+
+    def test_csv_uneven_rows(self):
+        for delimiter in (";", ",", "\t"):
+            with self.subTest(delimiter=delimiter):
+                rows = [["Имя", "Цена", "Код"], ["А", "12"], ["Б", "0", "001"], ["Итог"]]
+                self.csv.write_text("\n".join(delimiter.join(r) for r in rows), encoding="utf-8-sig")
+                self.assertEqual(read_page(self.convert([self.csv], "xlsx").path).content, rows)
+
+    def test_csv_quoted_separators_and_decimal_comma(self):
+        self.csv.write_text('Имя;Цена;Код\n"А;Б";1,50;001\n"Текст,\nещё";2,50\nВ;0,00;=1+2', encoding="utf-8")
+        result = self.convert([self.csv], "xlsx")
+        self.assertEqual(read_page(result.path).content[1:],
+                         [["А;Б", "1,50", "001"], ["Текст,\nещё", "2,50"], ["В", "0,00", "=1+2"]])
+
+    def test_hidden_sheets_never_exported(self):
+        for state in ("hidden", "veryHidden"):
+            book(self.xlsx, {"Архив": [{"A": "Скрыто"}], "Итог": [{"A": "Видно"}]}, {"Архив": state})
+            for kind in ("txt", "csv", "pdf"):
+                with self.subTest(state=state, kind=kind):
+                    with self.assertRaises(ReportError):
+                        self.convert([self.xlsx], kind, sheet="Архив")
+                    path = self.convert([self.xlsx], kind).path
+                    if kind == "pdf":
+                        with pdf.PdfDocument(path) as doc:
+                            content = doc[0].get_textpage().get_text_bounded()
+                    else:
+                        content = path.read_text(encoding="utf-8-sig")
+                    self.assertIn("Видно", content)
+                    self.assertNotIn("Скрыто", content)
+
+    def test_csv_roundtrip_and_limits(self):
+        self.csv.write_text('Код;Текст;Пустая\n012;"Первая ""строка""\nВторая";\n007;А', encoding="cp1251")
+        xlsx = self.convert([self.csv], "xlsx").path
+        out = self.convert([xlsx], "csv").path
+        self.assertEqual(read_page(out).content,
+                         [["Код", "Текст", "Пустая"], ["012", 'Первая "строка"\nВторая', ""], ["007", "А", ""]])
+        for text in ("Код;Текст\n1;"+"а"*32768, "a\x00b", "a,b\n1,\"bad", 'a;b\n1;"bad'):
+            self.csv.write_text(text, encoding="utf-8")
+            with self.assertRaises(ReportError):
+                self.convert([self.csv], "xlsx")
+
+    def test_excel_displayed_and_raw(self):
+        book(self.xlsx, {"Лист": [{"A": 46386, "B": ("1/5", 0.2), "C": "=1+2", "D": "001", "F": 0}]})
+        with ZipFile(self.xlsx) as z:
+            parts = {k: z.read(k) for k in z.namelist()}
+        key = "xl/worksheets/sheet1.xml"
+        parts[key] = parts[key].replace(b'<sheetData>', b'<cols><col min="1" max="1" style="1"/></cols><sheetData>')
+        parts[key] = parts[key].replace(b'r="B1"', b'r="B1" s="2"')
+        parts["xl/styles.xml"] = (b'<styleSheet><cellXfs><xf/><xf numFmtId="14"/>'
+                                  b'<xf numFmtId="9"/></cellXfs></styleSheet>')
+        for date1904, date in ((False, "30.12.2026"), (True, "31.12.2030")):
+            if date1904:
+                parts["xl/workbook.xml"] = parts["xl/workbook.xml"].replace(
+                    b"<sheets>", b'<workbookPr date1904="1"/><sheets>')
+            with ZipFile(self.xlsx, "w") as z:
+                for name, data in parts.items():
+                    z.writestr(name, data)
+            for kind, separator in (("txt", "\t"), ("csv", ";")):
+                for displayed in (True, False):
+                    with self.subTest(kind=kind, displayed=displayed, date1904=date1904):
+                        result = self.convert([self.xlsx], kind, displayed=displayed)
+                        row = result.path.read_text(encoding="utf-8-sig").strip().split(separator)
+                        self.assertEqual(row[:2], [date, "20%"] if displayed else ["46386", "0,2"])
+                        self.assertEqual(row[2:], ["'=1+2" if kind == "csv" else "=1+2", "001", "", "0"])
+            result = self.convert([self.xlsx], "pdf")
+            with pdf.PdfDocument(result.path) as doc:
+                text = doc[0].get_textpage().get_text_bounded()
+                self.assertIn(date, text)
+                self.assertIn("20%", text)
+
+    def test_pdf_copy_page_size_pixels_and_progress(self):
+        writer = QPdfWriter(str(self.pdf))
+        writer.setPageSize(QPageSize(QPageSize.A5))
+        writer.setResolution(96)
+        with QPainter(writer) as painter:
+            painter.fillRect(25, 45, 80, 120, Qt.red)
+            painter.drawText(120, 45, "Подпись")
+            writer.setPageSize(QPageSize(QPageSize.A4))
+            writer.newPage()
+            painter.fillRect(100, 150, 320, 95, Qt.blue)
+        del writer
+        state = Progress("Копия")
+        result = state.track(lambda: self.convert([self.pdf], "docx"))
+        self.assertEqual(state.value[1:3], (2, 2))
+        with ZipFile(result.path) as z, pdf.PdfDocument(self.pdf) as source:
+            xml = ET.fromstring(z.read("word/document.xml"))
+            sizes = xml.findall(".//{*}pgSz")
+            self.assertEqual(len(sizes), 2)
+            self.assertNotEqual(sizes[0].attrib, sizes[1].attrib)
+            for i, page in enumerate(source):
+                dims = page.get_size()
+                self.assertEqual([int(v) for k, v in sizes[i].attrib.items() if k.endswith(("}w", "}h"))],
+                                 [round(v*20) for v in dims])
+                bitmap = page.render(scale=min(300/72, 3500/max(dims)), rev_byteorder=True)
+                image = QImage(bitmap.buffer, bitmap.width, bitmap.height, bitmap.stride, QImage.Format_RGB888)
+                self.assertEqual(read_page(result.path, i).content, image.convertToFormat(QImage.Format_RGB32))
+                bitmap.close()
+                page.close()
+
+    def test_pdf_mode_and_reset(self):
+        window = Window(self.root, restore=False)
+        self.addCleanup(window.close)
+        window.show()
+        window.convert_link.click()
+        page = window.conversion
+        page.pick([self.pdf])
+        self.assertTrue(page.keep_layout.isVisible())
+        self.assertTrue(page.keep_layout.isChecked())
+        page.action.click()
+        wait(window)
+        self.assertIsNotNone(page.preview.picture)
+        page.preview.back.click()
+        page.keep_layout.click()
+        self.assertIsNone(page.result)
+        page.action.click()
+        wait(window)
+        self.assertIn("222", page.page.content)
+        page.preview.back.click()
+        page.pick([self.pdf])
+        self.assertTrue(page.keep_layout.isChecked())
+        page.choose("txt")
+        self.assertFalse(page.keep_layout.isVisible())
 
     def test_selection_and_save(self):
         result = self.convert([self.pdf], "jpg", first=2)

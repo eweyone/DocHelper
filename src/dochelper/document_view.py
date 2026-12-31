@@ -1,15 +1,14 @@
 """Визуальное сравнение документов, таблиц и текста."""
-from functools import lru_cache
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from PySide6.QtCore import Qt, QRectF, QTimer, QEvent
-from PySide6.QtGui import QColor, QImage, QKeySequence, QPainter, QPen, QShortcut
-from PySide6.QtWidgets import (QComboBox, QFileDialog, QGraphicsScene,
-                               QGraphicsView, QSizePolicy, QToolTip)
+from PySide6.QtCore import Qt, QTimer
+from PySide6.QtGui import QKeySequence, QShortcut
+from PySide6.QtWidgets import QComboBox, QFileDialog, QSizePolicy, QToolTip
 
 from .change_view import ChangeBar, ChangeCard, Toggle, description, tooltip
-from .change_info import BLUE, STRUCTURE
+from .change_info import STRUCTURE
+from .page_view import Preview
 from .document_diff import compare_documents
 from .document_menu import EXCEL, TEXT, XML, GRID_PAIRS, FORMATS, DocumentDrop, compatible, family, format_list, pair_title
 from .grid_diff import compare_sheets, compare_lines
@@ -21,157 +20,6 @@ from .result_preview import PreviewDialog, read_page
 from .conversion import Result
 from . import NAME
 from dochelper.widgets import button, label, row
-
-
-class Preview(QGraphicsView):
-    def __init__(self, side, owner):
-        super().__init__()
-        self.setScene(QGraphicsScene(self))
-        self.setAlignment(Qt.AlignHCenter | Qt.AlignTop)
-        self.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOn)
-        self.setObjectName("preview")
-        self.setMinimumSize(180, 160)
-        self.owner = owner
-        self.side = side
-        self.zoom = 1
-        self.image = lru_cache(maxsize=3)(self.decode)
-        self.clear()
-
-    def clear(self):
-        self.image.cache_clear()
-        self.document = None
-        self.changes = []
-        self.pages = []
-        self.marks = []
-        self.targets = []
-        self.active = -1
-        self.setSceneRect(0,0,1,1)
-        self.viewport().update()
-
-    def decode(self, page, width):
-        image = QImage.fromData(self.document.pages[page])
-        return image.scaledToWidth(width, Qt.SmoothTransformation) if width < image.width() else image
-
-    def load(self, doc, changes):
-        self.clear()
-        self.document = doc
-        y = 0
-        for width, height in doc.sizes:
-            self.pages.append(QRectF(0, y, width, height))
-            self.marks.append([])
-            y += height + 32
-        self.setSceneRect(0, 0, max(p.width() for p in self.pages), y-32)
-        self.set_marks(changes)
-
-    def set_marks(self, changes):
-        self.changes = changes
-        self.targets = []
-        self.marks = [[] for _ in self.pages]
-        self.active = -1
-        for index, change in enumerate(changes):
-            if change.areas or not self.document.words:
-                page, area = change.areas[self.side] if change.areas else (0, self.pages[0])
-                if change.missing_side==self.side and change.info.category==STRUCTURE:
-                    area = QRectF(8,area.height()-10,area.width()-16,6)
-                self.mark(index, page, area, False)
-                continue
-            doc = self.document
-            start, end = (change.left, change.right)[self.side]
-            # Пустая сторона вставки или удаления указывает на границу соседнего слова.
-            if start == end:
-                word = doc.words[min(start,len(doc.words)-1)]
-                x = word.rect.left()-6 if start < len(doc.words) else word.rect.right()+3
-                area = QRectF(x, word.rect.top()-5, 4, word.rect.height()+10)
-                self.mark(index, word.page, area, True)
-            else:
-                for word in doc.words[start:end]:
-                    self.mark(index, word.page, word.rect.adjusted(-2,-5,2,5), False)
-        self.rescale()
-        self.verticalScrollBar().setValue(0)
-
-    def mark(self, index, page, area, caret):
-        rect = area.translated(0, self.pages[page].top())
-        if index == len(self.targets):
-            self.targets.append(rect.center())
-        elif self.marks[page]:
-            last, previous, _ = self.marks[page][-1]
-            gap = rect.left() - previous.right()
-            if (last == index and abs(gap) < rect.height() and
-                    abs(previous.center().y() - rect.center().y()) < rect.height()/2):
-                self.marks[page][-1] = (index, previous.united(rect), False)
-                return
-        self.marks[page].append((index, rect, caret))
-
-    def hit(self, point):
-        pos = self.mapToScene(point)
-        if self.owner.bar.highlight.isChecked():
-            for n,page in enumerate(self.pages):
-                if page.contains(pos):
-                    hits = [(rect.width()*rect.height(),index) for index,rect,_ in self.marks[n]
-                            if rect.adjusted(-2,-2,2,2).contains(pos)]
-                    if hits:
-                        return min(hits)[1]
-
-    def viewportEvent(self, event):
-        if event.type() == QEvent.ToolTip:
-            tip = tooltip(self.owner, self.hit(event.pos()))
-            if tip:
-                QToolTip.showText(event.globalPos(), tip, self.viewport())
-            else:
-                QToolTip.hideText()
-            return True
-        return super().viewportEvent(event)
-
-    def mousePressEvent(self, event):
-        if event.button()==Qt.LeftButton:
-            index = self.hit(event.position().toPoint())
-            if index is not None:
-                self.owner.inspect(index,event.globalPosition().toPoint())
-                event.accept()
-                return
-        super().mousePressEvent(event)
-
-    def focus_change(self, index):
-        self.active = index
-        if index >= 0:
-            self.centerOn(self.targets[index])
-        self.viewport().update()
-
-    def rescale(self):
-        if self.document:
-            scale = self.viewport().width() * self.zoom / self.sceneRect().width()
-            self.resetTransform()
-            self.scale(scale, scale)
-            self.focus_change(self.active)
-
-    def resizeEvent(self, event):
-        super().resizeEvent(event)
-        self.rescale()
-
-    def drawBackground(self, painter, region):
-        painter.fillRect(region, QColor("#263349" if self.window().property("dark") else "#e4e9f2"))
-        painter.setRenderHint(QPainter.SmoothPixmapTransform)
-        for n, page in enumerate(self.pages):
-            if not page.intersects(region):
-                continue
-            width = max(1, round(page.width()*self.transform().m11()*self.devicePixelRatioF()))
-            painter.drawImage(page, self.image(n, width))
-            if not self.owner.bar.highlight.isChecked():
-                continue
-            for index, rect, caret in self.marks[n]:
-                active = index == self.active
-                change = self.changes[index]
-                missing = change.missing_side == self.side
-                color = QColor(BLUE if missing else change.info.color(self.side, caret))
-                pen = QPen(color.darker(115), 2 if active else 1)
-                if missing:
-                    pen.setStyle(Qt.DashLine)
-                pen.setCosmetic(True)
-                painter.setPen(pen)
-                if not change.areas or rect.width()*rect.height() < page.width()*page.height()*0.10:
-                    color.setAlpha(220 if caret else 24 if change.areas else 77 if active else 42)
-                    painter.fillRect(rect, color)
-                painter.drawRect(rect.adjusted(1,1,-1,-1))
 
 
 class DocumentComparison:
@@ -208,6 +56,9 @@ class DocumentComparison:
         self.kind = label(tools, "", "accent", weight=1)
         self.kind.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
         self.sync = Toggle("Связать прокрутку")
+        self.sync.toggled.connect(self.link_pages)
+        self.resize_timer = QTimer(window, singleShot=True)
+        self.resize_timer.timeout.connect(self.rescale)
         tools.addWidget(self.sync)
         self.scale = QComboBox()
         self.scale.addItems(["По ширине", "125 %", "150 %", "175 %", "200 %", "250 %"])
@@ -424,8 +275,8 @@ class DocumentComparison:
         self.bar.counts(c.info for c in self.changes)
         self.show_results(True)
         self.syncing = True
-        for view, doc in zip(self.views, docs):
-            view.load(doc, self.changes)
+        for side, view in enumerate(self.views):
+            view.load(docs[side], self.changes, docs[1-side])
         self.syncing = False
         empty = sum(len(doc.empty) for doc in docs)
         hint = "F3 / Shift+F3 — переход. Щелчок — подробности."
@@ -476,6 +327,8 @@ class DocumentComparison:
 
     def excerpt(self, change, side):
         doc = self.views[side].document
+        if change.captions:
+            return change.captions[side]
         if change.areas:
             if change.missing_side == side:
                 return "Страницы нет" if change.info.category==STRUCTURE else "Здесь фрагмента нет"
@@ -537,7 +390,38 @@ class DocumentComparison:
             item.setText(item.fontMetrics().elidedText(caption, Qt.ElideRight, max(160, view.width()-32)))
             item.show()
             view.focus_change(self.index)
+        self.align_targets()
         self.syncing = False
+
+    def queue_rescale(self):
+        self.resize_timer.start(0)
+
+    def align_targets(self):
+        if not self.sync.isChecked() or self.index < 0:
+            return
+        left, right = self.views
+        bars = [v.verticalScrollBar() for v in self.views]
+        # При переходе к далёким фрагментам оставляем обе отметки в поле зрения.
+        if abs(bars[0].value()-bars[1].value()) < min(left.viewport().height(), right.viewport().height())*0.8:
+            middle = round((bars[0].value()+bars[1].value())/2)
+            for bar in bars:
+                bar.setValue(middle)
+
+    def link_pages(self, enabled):
+        if not all(view.document for view in self.views):
+            return
+        self.syncing = True
+        for i, view in enumerate(self.views):
+            top = view.mapToScene(0, 0).y()
+            n = next((k for k, slot in enumerate(view.slots) if slot.bottom() >= top), len(view.pages)-1)
+            n = min(n, len(view.pages)-1)
+            offset = top-view.pages[n].top()-view.page_offset(n).y()
+            view.arrange(self.views[1-i].document, self.changes)
+            view.active = self.index
+            view.verticalScrollBar().setValue(round((view.pages[n].top()+offset)*view.transform().m22()))
+        self.syncing = False
+        if enabled:
+            self.scroll(0)
 
     def rescale(self):
         if self.parallel.result:
@@ -547,6 +431,7 @@ class DocumentComparison:
         for view in self.views:
             view.zoom = (1,1.25,1.5,1.75,2,2.5)[self.scale.currentIndex()]
             view.rescale()
+        self.align_targets()
         self.syncing = False
 
     def scroll(self, i):
@@ -554,7 +439,6 @@ class DocumentComparison:
             return
         source = self.views[i].verticalScrollBar()
         target = self.views[1-i].verticalScrollBar()
-        if source.maximum():
-            self.syncing = True
-            target.setValue(round(source.value()*target.maximum()/source.maximum()))
-            self.syncing = False
+        self.syncing = True
+        target.setValue(source.value())
+        self.syncing = False

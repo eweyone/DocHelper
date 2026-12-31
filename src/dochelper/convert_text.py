@@ -1,17 +1,20 @@
 """Текстовые и табличные форматы. При импорте CSV все поля остаются текстом."""
+from collections import Counter
 import csv
 from io import StringIO
+from itertools import islice
 import re
 from xml.etree import ElementTree as ET
 from xml.sax.saxutils import escape
 from zipfile import ZipFile, ZIP_DEFLATED
 
 from .compare import show
+from .excel_styles import Layout, Styles, formatted
 from .progress import report
 from .files import column_name, ReportError
 from .grid_diff import position, read_lines, workbook
 from .pdf_copy import OFFICE, PACKAGE
-from .word_preview import W
+from .word_parts import W, paragraph_text
 from .xlsx import MAIN
 
 
@@ -20,9 +23,7 @@ def text_from_word(path):
         body = ET.fromstring(book.read("word/document.xml")).find(W+"body")
         if body is None:
             raise ReportError("В документе Word нет основного текста.")
-        tokens = {W+"tab": "\t", W+"br": "\n", W+"cr": "\n"}
-        return "\n".join("".join((n.text or "") if n.tag == W+"t" else tokens.get(n.tag, "")
-                                 for n in p.iter()) for p in body.iter(W+"p"))
+        return paragraph_text(body)
 
 
 def package(target, parts, links):
@@ -52,16 +53,31 @@ def text_to_word(text, target):
             [("_rels/.rels", "officeDocument", "word/document.xml")])
 
 
+def csv_delimiter(text):
+    """Сравниваем целые записи, включая переводы строк и разделители в кавычках."""
+    def score(delimiter):
+        reader = csv.reader(StringIO(text), delimiter=delimiter, strict=True)
+        widths = []
+        try:
+            widths.extend(len(row) for row in islice(reader, 100) if row)
+        except csv.Error:
+            # Учитываем уже прочитанные записи. Полный разбор покажет ошибку кавычек.
+            pass
+        # Короткая строка допустима. Запятая в дробях обычно отсутствует в заголовке.
+        counts = Counter(w for w in widths if w > 1)
+        return (bool(widths and widths[0] > 1), sum(counts.values()), max(counts.values(), default=0),
+                sum(counts.elements()))
+
+    return max(",;\t", key=score)
+
+
 def csv_to_excel(path, target):
     text = "\n".join(read_lines(path)[0])
-    try:
-        dialect = csv.Sniffer().sniff(text[:8192], delimiters=",;\t")
-    except csv.Error:
-        dialect = csv.excel
+    delimiter = csv_delimiter(text)
     rows = []
     total = 0
     source = StringIO(text)
-    for i, row in enumerate(csv.reader(source, dialect, strict=True), 1):
+    for i, row in enumerate(csv.reader(source, delimiter=delimiter, strict=True), 1):
         if i % 128 == 0:
             report("Чтение CSV", source.tell(), len(text), "Символов")
         total += len(row)
@@ -98,17 +114,21 @@ def sheet_names(source):
     return names
 
 
-def sheets(source, selected=None):
+def sheets(source, selected=None, *, displayed=True):
     names = sheet_names(source)
     if selected and selected not in names:
         raise ReportError("Лист недоступен. Выберите книгу заново.")
     reader = workbook(source)
     try:
+        styles = Styles(reader.book) if displayed else None
         for name in ([selected] if selected else names):
             sheet = reader.book.sheets[name]
+            layout = Layout()
+            if styles:
+                layout.read(sheet, styles, position)
             cells = {}
             rows = cols = 0
-            for ref in sheet.cells:
+            for ref, node in sheet.cells.items():
                 value = reader.value(name, ref)
                 if value is None:
                     continue
@@ -116,14 +136,22 @@ def sheets(source, selected=None):
                 rows, cols = max(rows, i+1), max(cols, j+1)
                 if rows*cols > 500000:
                     raise ReportError("Диапазон листа слишком велик для конвертации.")
-                cells[i, j] = value if isinstance(value, str) else show(value)
+                if isinstance(value, str):
+                    cells[i, j] = value
+                elif styles:
+                    style = layout.cell_style(node, (i, j), styles)
+                    cells[i, j] = formatted(value, style.number, styles.date1904)
+                else:
+                    cells[i, j] = show(value)
             yield name, [[cells.get((i, j), "") for j in range(cols)] for i in range(rows)]
+    except (ValueError, KeyError, IndexError, ArithmeticError, ET.ParseError) as exc:
+        raise ReportError("Не удалось прочитать данные и оформление листа XLSX.") from exc
     finally:
         reader.value.cache_clear()
 
 
-def export_sheet(path, target, selected):
-    _, rows = next(sheets(path, selected))
+def export_sheet(path, target, selected, *, displayed=True):
+    _, rows = next(sheets(path, selected, displayed=displayed))
     csv_mode = target.suffix == ".csv"
     with target.open("w", encoding="utf-8-sig", newline="") as stream:
         writer = csv.writer(stream, delimiter=";" if csv_mode else "\t")

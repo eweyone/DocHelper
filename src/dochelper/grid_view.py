@@ -236,7 +236,10 @@ class ParallelView:
         for stack in self.stacks:
             stack.show()
         self.filter_changes()
-        self.tables[1 if result.sheets[self.tab].missing == 0 else 0].setFocus()
+        # При получении фокуса Qt выбирает A1. Сохраняем выбранное отличие уровня листа.
+        table = self.tables[1 if result.sheets[self.tab].missing == 0 else 0]
+        with QSignalBlocker(table.selectionModel()):
+            table.setFocus()
 
     def filter_changes(self):
         p = self.page
@@ -322,6 +325,12 @@ class ParallelView:
         if self.tables[0].model().active is not None:
             self.focus(self.tables[0].model().active)
 
+    @staticmethod
+    def sheet_caption(sheet, side):
+        if sheet.visibility:
+            return f"{sheet.name} · {sheet.visibility[side]}"
+        return "Листа нет" if side == sheet.missing else sheet.name
+
     def move(self, index):
         p = self.page
         tab, pos = p.changes[index]
@@ -335,8 +344,10 @@ class ParallelView:
         p.kind.setToolTip("<div>" + escape(details or kind).replace("\n", "<br>") + "</div>")
         if pos is None:
             for side, label in enumerate(p.details):
-                label.setText("Листа нет" if side == sheet.missing else sheet.name)
-                label.setToolTip(sheet.name)
+                self.tables[side].model().focus(None)
+                caption = self.sheet_caption(sheet, side)
+                label.setText(caption)
+                label.setToolTip(caption)
                 label.show()
         else:
             self.focus(pos)
@@ -402,7 +413,7 @@ class ParallelView:
         sheet = self.result.sheets[tab]
         info = sheet.changes[pos]
         if pos is None:
-            return description(info,*("Листа нет" if side==sheet.missing else sheet.name for side in range(2)))
+            return description(info, *(self.sheet_caption(sheet, side) for side in range(2)))
         return description(info,*(sheet.name+" · "+self.describe(table.model(),pos) for table in self.tables))
 
     def clicked(self, table, index):

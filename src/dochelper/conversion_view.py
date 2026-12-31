@@ -14,7 +14,7 @@ from .progress import report
 from .result_preview import PreviewDialog, read_page
 from .widgets import Drop, box, button, label, panel, row
 
-TITLES = {"pdf": "PDF", "docx": "Word (DOCX)", "editable": "Word · текст", "txt": "Текст (TXT)",
+TITLES = {"pdf": "PDF", "docx": "Word (DOCX)", "txt": "Текст (TXT)",
           "csv": "CSV", "xlsx": "Excel", "png": "PNG", "jpg": "JPEG"}
 
 
@@ -92,8 +92,7 @@ class Conversion(QObject):
             item.setCheckable(True)
             item.setFixedHeight(44)
             line = box(item, horizontal=True, pad=5)
-            ext = ".docx" if kind == "editable" else "."+kind
-            label(line, "").setPixmap(file_icon(ext, 29))
+            label(line, "").setPixmap(file_icon("."+kind, 29))
             label(line, title, "strong", weight=1)
             mark = label(line, "", "accent")
             self.choices[kind] = item, mark
@@ -116,6 +115,8 @@ class Conversion(QObject):
         self.orientation.setAccessibleName("Ориентация страницы")
         right.addWidget(self.orientation)
         self.fit = Switch(right, "Уместить по ширине", False, lambda _: self.invalidate())
+        self.displayed = Switch(right, "Как в Excel", True, self.mode_changed)
+        self.keep_layout = Switch(right, "Сохранить вид страниц", True, self.mode_changed)
         self.hint = label(right, "", "sub", True)
         right.addStretch()
         self.output = label(right, "", "strong", True)
@@ -185,6 +186,8 @@ class Conversion(QObject):
         self.order.clear()
         self.orientation.setCurrentIndex(0)
         self.fit.setChecked(False)
+        self.displayed.setChecked(True)
+        self.keep_layout.setChecked(True)
         single = len(paths)==1
         self.order.setVisible(len(paths)>1)
         self.name.setVisible(len(paths)<=1)
@@ -245,24 +248,40 @@ class Conversion(QObject):
         self.sheet.setVisible(excel)
         self.orientation.setVisible(excel and kind == "pdf")
         self.fit.setVisible(excel and kind == "pdf")
+        self.displayed.setVisible(excel and kind in ("csv", "txt"))
+        self.keep_layout.setVisible(source == ".pdf" and kind == "docx")
         if excel and self.sheet.count():
             self.sheet.model().item(0).setEnabled(kind == "pdf")
             if kind != "pdf" and self.sheet.currentIndex() == 0:
                 self.sheet.setCurrentIndex(1)
         self.range.setVisible(source == ".pdf" and kind in ("jpg", "png"))
         self.quality_box.setVisible(kind == "jpg")
+        self.update_hint()
+        self.output.setText(self.paths[0].with_suffix("."+kind).name if kind else "")
+
+    def mode_changed(self, checked):
+        self.invalidate()
+        self.update_hint()
+
+    def update_hint(self):
+        kind = self.kind
+        source = self.paths[0].suffix.lower() if kind and self.paths else ""
         hint = ""
         if source == ".pdf":
             if kind == "docx":
-                hint = "Страницы как изображения. Текст нельзя редактировать."
-            elif kind in ("editable", "txt"):
+                hint = ("Каждая страница станет изображением в Word. Текст нельзя редактировать."
+                        if self.keep_layout.isChecked() else
+                        "Только редактируемый текст. Оформление, рисунки и сканы не переносятся.")
+            elif kind == "txt":
                 hint = "Только текстовый слой. Сканированные фрагменты и оформление не переносятся."
             else:
                 hint = "Одна страница — изображение, несколько — ZIP."
         elif kind == "pdf" and source in (".docx", ".xlsx"):
             hint = "При наличии Office используем его. Встроенный экспорт может изменить вёрстку."
         elif source == ".xlsx":
-            hint = "Значения выбранного листа без оформления и формул."
+            hint = ("Даты и проценты сохранят вид из книги. Неподдерживаемые форматы заменятся числами."
+                    if self.displayed.isChecked() else
+                    "Исходные значения. Даты станут числами, проценты — долями единицы.")
         elif kind == "txt":
             hint = "Только текст без оформления."
         elif kind == "xlsx":
@@ -270,8 +289,6 @@ class Conversion(QObject):
         if source == ".doc":
             hint = "Из DOC переносится основной текст без исходной вёрстки, рисунков и колонтитулов."
         self.hint.setText(hint)
-        ext = "docx" if kind == "editable" else kind
-        self.output.setText(self.paths[0].with_suffix("."+ext).name if kind else "")
 
     def run(self):
         if self.saved:
@@ -286,9 +303,11 @@ class Conversion(QObject):
         self.temp = TemporaryDirectory(dir=self.window.workspace, ignore_cleanup_errors=True)
         folder = Path(self.temp.name)
         kind = self.kind
+        if paths[0].suffix.lower() == ".pdf" and kind == "docx" and not self.keep_layout.isChecked():
+            kind = "editable"
         params = dict(first=self.first.value(), last=self.last.value(), quality=self.quality.value(),
                       sheet=self.sheet.currentData(), orientation=self.orientation.currentIndex(),
-                      fit=self.fit.isChecked())
+                      fit=self.fit.isChecked(), displayed=self.displayed.isChecked())
         self.status.hide()
         self.action.setText("Конвертация…")
         self.suggested = paths[0]

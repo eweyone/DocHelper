@@ -65,3 +65,13 @@ class XmlTests(unittest.TestCase):
                     '<?xml version="1.0" encoding="bad_encoding"?><r/>', "<r>"*129+"</r>"*129):
             with self.subTest(bad=bad), self.assertRaisesRegex(ReportError, "XML"):
                 self.compare("<r/>", bad)
+
+    def test_split_unicode_and_inherited_spaces(self):
+        prefix = "<r>" + "x"*65532  # Первую букву кириллицы разделит граница блока в 64 КБ.
+        original = prefix + "Жёлтый</r>"
+        self.assertFalse(self.compare(original, original.encode("utf-16")).changes)
+        self.assertEqual(len(self.compare(original, prefix+"Белый</r>").changes), 1)
+        nested = '<r xml:space="preserve"><a><b/>  <c/></a></r>'
+        self.assertTrue(self.compare(nested, nested.replace("  ", "")).changes)
+        reset = nested.replace("<a>", '<a xml:space="default">')
+        self.assertFalse(self.compare(reset, reset.replace("  ", "")).changes)

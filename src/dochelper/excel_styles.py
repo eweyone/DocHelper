@@ -146,6 +146,11 @@ class Layout:
     def style_at(self, pos):
         return self.row_styles.get(pos[0],self.col_styles.get(pos[1],self.default))
 
+    def cell_style(self, node, pos, styles):
+        if node.hasAttribute("s"):
+            return styles.styles[int(node.getAttribute("s"))]
+        return self.style_at(pos)
+
     def add(self, pos, name, value):
         self.properties.setdefault(pos, {})[name] = value
 

@@ -10,7 +10,7 @@ from zipfile import BadZipFile, ZipFile
 from dochelper.files import ReportError
 from dochelper.files import checked_paths
 from dochelper.files import address
-from dochelper.compare import Reader, compare_readers, show, MISSING
+from dochelper.compare import Reader, compare_readers, show, MISSING, VISIBILITY
 from .progress import report
 from .change_info import Info, STYLE, STRUCTURE, MIXED, REVIEW, CONTENT, combine, properties
 from .excel_styles import Layout, Style, Styles, formatted
@@ -32,6 +32,7 @@ class SheetPair:
     changes: dict = field(default_factory=dict)
     line_numbers: tuple[list, list] | None = None
     missing: int | None = None
+    visibility: tuple[str, str] | None = None
     rows: int = 1
     columns: int = 1
     layouts: tuple = field(default_factory=lambda: (Layout(), Layout()))
@@ -93,7 +94,7 @@ def compare_sheets(first, second):
                     pair.changes[None] = Info("Лист добавлен" if side else "Лист удалён", name, STRUCTURE)
                 for ref, node in sheet.cells.items():
                     pos = position(ref)
-                    style = styles.styles[int(node.getAttribute("s"))] if node.hasAttribute("s") else layout.style_at(pos)
+                    style = layout.cell_style(node, pos, styles)
                     value = reader.value(name, ref)
                     formula = reader.formulas[name].get(ref, "")
                     if value is None and not formula and style == layout.default:
@@ -106,7 +107,11 @@ def compare_sheets(first, second):
                     text = formatted(value, style.number, styles.date1904) if value is not None else ""
                     pair.put(side, pos, Cell(text, formula, isinstance(value, Decimal), style, show(value)))
         for diff in result.rows:
-            if diff.kind != "Нет листа":
+            if diff.kind == VISIBILITY:
+                pair = tabs[diff.sheet]
+                pair.visibility = diff.first, diff.second
+                pair.changes[None] = Info(diff.kind, diff.details, STRUCTURE)
+            elif diff.kind != "Нет листа":
                 details = diff.details
                 if diff.kind == "Разные формулы":
                     details = "Формула изменена, результат совпадает.\n" + details
@@ -157,7 +162,7 @@ def compare_styles(pair):
                                               for obj in (x,y))), STRUCTURE)
         if info:
             pair.changes[pos] = info
-    pair.changes = dict(sorted(pair.changes.items()))
+    pair.changes = dict(sorted(pair.changes.items(), key=lambda item: item[0] or (-1, -1)))
 
 
 def read_lines(path):

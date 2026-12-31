@@ -7,8 +7,8 @@ import unittest
 from zipfile import ZipFile
 from xml.etree import ElementTree as ET
 
-from PySide6.QtCore import Qt, QEvent
-from PySide6.QtGui import QHelpEvent, QFont, QPainter, QPdfWriter
+from PySide6.QtCore import Qt, QEvent, QBuffer, QIODevice
+from PySide6.QtGui import QHelpEvent, QFont, QImage, QPainter, QPdfWriter
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QToolTip, QCheckBox, QPushButton
 
@@ -22,7 +22,7 @@ from dochelper.pdf_copy import write_copy
 from dochelper.files import ReportError
 from ui_helpers import ROOT, wait
 from test_documents import setUpModule, word, pdf
-from test_parallel import book
+from test_parallel import book, REL, PACKAGE
 
 
 def styled(path, title, props="", paragraph=""):
@@ -124,6 +124,45 @@ class Formatting(unittest.TestCase):
         docs,changes = compare_documents(self.p,self.a)
         self.assertTrue(docs[1].visual_only)
         self.assertEqual(changes[0].kind,"page")
+
+    def test_docx_changed_image_with_same_text(self):
+        drawing = (f'<w:p xmlns:r="{REL}"><w:r><w:drawing><extent cx="952500" cy="476250"/>'
+                   '<blip r:embed="picture"/></w:drawing></w:r></w:p>')
+        for path, color in ((self.a, Qt.red), (self.b, Qt.blue)):
+            word(path, ["Одинаковый текст"], drawing)
+            image = QImage(100, 50, QImage.Format_RGB32)
+            image.fill(color)
+            buf = QBuffer()
+            buf.open(QIODevice.WriteOnly)
+            self.assertTrue(image.save(buf, "PNG"))
+            with ZipFile(path, "a") as z:
+                z.writestr("word/media/image.png", bytes(buf.data()))
+                z.writestr("word/_rels/document.xml.rels", f'<Relationships xmlns="{PACKAGE}">'
+                           f'<Relationship Id="picture" Type="{REL}/image" Target="media/image.png"/></Relationships>')
+        docs, changes = compare_documents(self.a, self.b)
+        self.assertNotEqual(docs[0].pages, docs[1].pages)
+        self.assertEqual([c.info.category for c in changes], [STYLE])
+        self.assertLess(changes[0].areas[0][1].width(), docs[0].sizes[0][0]/2)
+        self.assertFalse(compare_documents(self.a, self.a)[1])
+
+    def test_docx_header_and_footer(self):
+        for part, tag, title in (("header", "hdr", "Верхний"), ("footer", "ftr", "Нижний")):
+            with self.subTest(part=part):
+                for i, path in enumerate((self.a, self.b), 1):
+                    word(path, ["Основной текст"], f'<w:sectPr xmlns:r="{REL}">'
+                         f'<w:{part}Reference w:type="default" r:id="r{i}"/></w:sectPr>')
+                    with ZipFile(path, "a") as z:
+                        z.writestr("word/_rels/document.xml.rels", f'<Relationships xmlns="{PACKAGE}">'
+                                   f'<Relationship Id="r{i}" Type="{REL}/{part}" Target="{part}{i}.xml"/></Relationships>')
+                        z.writestr(f"word/{part}{i}.xml", f'<w:{tag} xmlns:w="{W[1:-1]}">'
+                                   f'<w:p><w:r><w:t>Версия </w:t></w:r><w:r><w:t>{i}</w:t></w:r></w:p></w:{tag}>')
+                _, changes = compare_documents(self.a, self.b)
+                self.assertEqual(len(changes), 1)
+                self.assertEqual(changes[0].info.category, CONTENT)
+                self.assertIn(title+" колонтитул", changes[0].info.title)
+                self.assertIn("Версия 1", changes[0].info.details)
+                self.assertIn("Версия 2", changes[0].info.details)
+                self.assertFalse(compare_documents(self.a, self.a)[1])
 
     def test_graphic_regions_on_mixed_page(self):
         # Десять правок в тексте и две удалённые друг от друга линии.

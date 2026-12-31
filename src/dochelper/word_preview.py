@@ -1,24 +1,20 @@
 """Локальная вёрстка DOCX и свойства исходных фрагментов до печати Qt."""
 from html import escape
 import re
-from xml.etree import ElementTree as ET
 from zipfile import ZipFile
 
 from PySide6.QtCore import QBuffer, QIODevice, QSizeF, QMarginsF, QUrl
 from PySide6.QtGui import QPageSize, QPageLayout, QPdfWriter, QTextDocument, QImageReader
 
 from dochelper.files import ReportError
+from .word_parts import W, REL, document_links, headers_footers, read_part
 
-W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
 ALIGN = {"both":"justify", "justify":"justify", "center":"center", "right":"right", "end":"right"}
 NAMES = {"left":"слева", "center":"по центру", "right":"справа", "justify":"по ширине"}
-REL = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}"
 
 
-def embedded_images(book, body):
+def embedded_images(book, body, links):
     """Декодируем только встроенные PNG/JPEG из папки media внутри архива."""
-    links = {e.get("Id"):e.get("Target","") for e in read_part(book,"word/_rels/document.xml.rels")
-             if e.get("TargetMode","Internal")=="Internal"}
     images = {}
     remaining = 32_000_000
     for el in body.iter():
@@ -26,9 +22,8 @@ def embedded_images(book, body):
         if not rid or rid in images:
             continue
         path = links.get(rid,"")
-        if not re.fullmatch(r"media/[^/\\]+[.](?:png|jpe?g)",path,re.I):
+        if not re.fullmatch(r"word/media/[^/\\]+[.](?:png|jpe?g)",path,re.I):
             continue
-        path = "word/"+path
         if path not in book.NameToInfo or book.getinfo(path).file_size > 16*1024**2:
             continue
         source = QBuffer()
@@ -61,14 +56,6 @@ def color(value, fallback=""):
     return fallback
 
 
-def read_part(book, path):
-    if path not in book.namelist():
-        return ET.Element("empty")
-    if book.getinfo(path).file_size > 12 * 1024 * 1024:
-        raise ReportError("Слишком большой текст DOCX. Разделите документ на части.")
-    return ET.fromstring(book.read(path))
-
-
 class WordPreview:
     def __init__(self, book):
         self.body = read_part(book, "word/document.xml").find(W+"body")
@@ -86,7 +73,10 @@ class WordPreview:
         self.counters = {}
         self.fragments = []
         self.paragraphs = 0
-        self.images = embedded_images(book,self.body)
+        self.section = 1
+        links = document_links(book)
+        self.images = embedded_images(book, self.body, links)
+        self.headers_footers = headers_footers(book, self.body, links)
 
     def chain(self, key):
         chain = []
@@ -142,7 +132,9 @@ class WordPreview:
                  "Выравнивание":NAMES[align], "Отступ слева, пт":left/20, "Справа, пт":right/20,
                  "Первая строка, пт":first/20, "Перед абзацем, пт":top/20, "После абзаца, пт":bottom/20,
                  "Межстрочный интервал":height, "С новой страницы":before, "Список":marker,
-                 "_paragraph":self.paragraphs}
+                 "_paragraph":self.paragraphs, "_section":self.section}
+        if "sectPr" in p:
+            self.section += 1
         parts = []
         if marker:
             parts.append(escape(marker) + "&#160;")
@@ -259,4 +251,4 @@ def word_pdf(path):
         raise ReportError("Для сравнения выберите документ до 150 страниц.")
     doc.print_(writer)
     del doc, writer
-    return bytes(output.data()), preview.fragments, margins
+    return bytes(output.data()), preview.fragments, margins, preview.headers_footers

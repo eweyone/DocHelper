@@ -37,6 +37,7 @@ class Document:
     margins: list = field(default_factory=list)
     unmatched: int = 0
     visual_only: bool = False
+    headers_footers: dict = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -47,6 +48,7 @@ class Change:
     info: Info = Info("Изменено")
     areas: tuple = ()
     missing_side: int | None = None
+    captions: tuple = ()
 
 
 def pdf_style(text, i):
@@ -170,12 +172,12 @@ def read_document(path, stage="Чтение страниц"):
         raise ReportError("Размер документа превышает 64 МБ.")
     result = Document([], [], [], [])
     docx = path.suffix.lower() != ".pdf"
-    if path.suffix.lower() == ".doc":
-        copy = BytesIO()
-        text_to_word(read_doc(path), copy)
-        data, fragments, result.margins = word_pdf(copy)
-    elif docx:
-        data, fragments, result.margins = word_pdf(path)
+    if docx:
+        source = path
+        if path.suffix.lower() == ".doc":
+            source = BytesIO()
+            text_to_word(read_doc(path), source)
+        data, fragments, result.margins, result.headers_footers = word_pdf(source)
     else:
         data = path.read_bytes()
     total = 0
@@ -262,9 +264,42 @@ def compare_documents(first, second):
         changes = list(page_changes(*docs,False))
     else:
         changes = annotated(docs, differences(a,b))
+    if first.suffix.lower() == second.suffix.lower() == ".docx":
+        changes.extend(header_footer_changes(*docs))
     for doc in docs:
         doc.graphics.clear()
     return docs, changes
+
+
+def header_footer_changes(first, second):
+    """Одна правка на определение колонтитула, независимо от количества страниц."""
+    if first.headers_footers == second.headers_footers:
+        return
+    variants = {"default": "основной", "first": "первая страница", "even": "чётные страницы"}
+    starts = []
+    for doc in (first, second):
+        pages = {1: 0}
+        for word in doc.words:
+            pages.setdefault(word.source.get("_section"), word.page)
+        starts.append(pages)
+    for key in sorted(first.headers_footers.keys() | second.headers_footers.keys()):
+        texts = tuple(d.headers_footers.get(key, "") for d in (first, second))
+        if texts[0] == texts[1]:
+            continue
+        section, kind, variant = key
+        header = kind == "header"
+        title = "Верхний колонтитул" if header else "Нижний колонтитул"
+        captions = tuple(text or "Нет текста" for text in texts)
+        short = " → ".join(" ".join(t[:80].split()) + ("…" if len(t)>80 else "") for t in captions)
+        info = Info(title, f"Раздел {section} · {variants.get(variant, variant)} · {short}")
+        areas = []
+        for doc, pages in zip((first, second), starts):
+            page = pages.get(section, 0)
+            w, h = doc.sizes[page]
+            margin = doc.margins[1 if header else 3]
+            band = min(h/4, max(24, h*margin/doc.dimensions[page][1]))
+            areas.append((page, QRectF(0, 0 if header else h-band, w, band)))
+        yield Change("header_footer", (0,0), (0,0), info, tuple(areas), captions=captions)
 
 
 def style_delta(a, b, mixed):
@@ -363,8 +398,6 @@ def page_changes(first, second, mixed):
             continue
         if not mixed and n==0 and first.margins != second.margins:
             yield page_info("Изменены поля страницы",f"Слева, сверху, справа, снизу (пт)\n{first.margins} → {second.margins}")
-        if first.margins and second.margins and not first.visual_only:
-            continue
         scan = first.visual_only or any(n+1 in doc.empty for doc in (first,second))
         left,right = [doc.pages[n] if scan else doc.graphics[n] for doc in (first,second)]
         found = False

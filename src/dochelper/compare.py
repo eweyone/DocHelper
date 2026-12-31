@@ -32,6 +32,8 @@ class Comparison:
 
 MISSING = object()
 SMALL = "Разница менее 0,000001"
+VISIBILITY = "Видимость листа"
+SHEET_STATES = {"visible": "виден", "hidden": "скрыт", "veryHidden": "глубоко скрыт (veryHidden)"}
 
 
 def show(v):
@@ -134,6 +136,10 @@ def compare_readers(a, b):
             result.rows.append(Difference(name,"—","—","Есть" if x else "Нет","Есть" if y else "Нет",
                                           "","Нет листа","Лист есть только в одной книге."))
             continue
+        if x.state != y.state:
+            before, after = (SHEET_STATES.get(s.state, s.state) for s in (x, y))
+            result.rows.append(Difference(name, "—", "—", before, after, "", VISIBILITY,
+                                          f"{name} · {before} → {after}"))
         refs = sorted(x.cells.keys() | y.cells.keys(),key=lambda k:address(k)[::-1])
         pairs = ((ref,ref) for ref in refs)
         for l,r in pairs:
