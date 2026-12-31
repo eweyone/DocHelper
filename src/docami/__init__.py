@@ -7,11 +7,9 @@ ROOT = Path(sys._MEIPASS) if getattr(sys,"frozen",False) else Path(__file__).res
 
 NAME = "Docami"
 PROFILE = NAME
-# Эти два значения проверяют уже установленные версии при получении обновления.
+# Только для поиска настроек и ярлыков при ручной установке поверх 0.5.1b.
 LEGACY_PROFILE = "DocHelperDocuments"
-LEGACY_PRODUCT = LEGACY_PROFILE + "/windows-x64/v1"
-DOCAMI_PRODUCT = NAME + "/windows-x64/v1"
-PRODUCT = LEGACY_PRODUCT  # Формат исходящих пакетов до завершения перехода.
+PRODUCT = NAME + "/windows-x64/v1"
 CHANGELOG = ROOT / "CHANGELOG.md"
 ASSETS = ROOT / "assets"
 

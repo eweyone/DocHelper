@@ -98,6 +98,11 @@ QPushButton#version {font-size:13px;font-weight:500;color:#637087;background:tra
 QPushButton#version:hover, QPushButton#version:focus {color:#3553cd;background:#eef1fd;}
 QDialog#history, QDialog#setup, QDialog#preview {background:#f4f6fb;}
 QLabel#historyTitle {font-size:23px;font-weight:650;}
+QFrame#releaseCard {background:white;border:1px solid #dfe5f0;border-radius:14px;}
+QPushButton#releaseToggle {background:transparent;border:1px solid transparent;border-radius:11px;padding:0;min-height:44px;}
+QPushButton#releaseToggle:hover {background:#f2f5ff;}
+QPushButton#releaseToggle:focus {border-color:#788dea;}
+QLabel#releaseTitle {font-size:15px;font-weight:600;}
 QLabel#currentRelease {color:#3151bf;background:#edf1ff;border-radius:9px;padding:4px 10px;font-size:12px;font-weight:600;}
 QLabel#change {color:#43516b;}
 QPushButton#primary:disabled {background:#dfe5f6;color:#67789e;}

@@ -53,7 +53,13 @@ class SetupDialog(ProfileDialog):
         super().__init__(home, "Установка", f"Установить {NAME}?",
                          f"Для работы с документами установите {NAME} в свой профиль Windows. "
                          "Программа откроется сразу после установки.")
-        self.desktop = Switch(self.options, "Создать ярлык на рабочем столе", True, lambda _: None)
+        self.transfer = migration.previous(home).is_file()
+        if self.transfer:
+            self.description.setText("Закройте прежнюю Docami. Новая версия установится в отдельную папку "
+                                     "и обновит ярлыки Docami. Прежняя копия останется на диске.")
+            self.option = Switch(self.options, "Перенести настройки Docami", True, lambda _: None)
+        else:
+            self.option = Switch(self.options, "Создать ярлык на рабочем столе", True, lambda _: None)
         self.note.setText("Работа с файлами происходит исключительно на вашем компьютере.")
         self.cancel = button(self.footer, "Выйти", self.reject, "link")
         self.action = button(self.footer, "Установить и открыть", self.start, "primary")
@@ -63,14 +69,20 @@ class SetupDialog(ProfileDialog):
     def start(self):
         if self.job:
             return
-        desktop = Path(QStandardPaths.writableLocation(QStandardPaths.DesktopLocation)) if self.desktop.isChecked() else None
+        checked = self.option.isChecked()
+        source = Path(sys.executable)
+        if self.transfer:
+            work = lambda: migration.install_manual(self.home, source, checked)
+        else:
+            desktop = Path(QStandardPaths.writableLocation(QStandardPaths.DesktopLocation)) if checked else None
+            work = lambda: installer.install(self.home, source, desktop)
         self.title.setText("Установка " + NAME)
-        self.desktop.hide()
+        self.option.hide()
         self.cancel.hide()
         self.action.setEnabled(False)
         self.action.setText("Установка…")
         state = self.loading.begin("Подготовка установки…")
-        self.job = Job(lambda: state.track(lambda: installer.install(self.home, Path(sys.executable), desktop)))
+        self.job = Job(lambda: state.track(work))
         self.job.finished.connect(self.finished_install)
         self.job.start()
 
@@ -82,6 +94,7 @@ class SetupDialog(ProfileDialog):
                 # После повторной установки с сохранёнными настройками нужен новый ярлык «Пуск».
                 settings = QSettings(str(self.home/"preferences.ini"), QSettings.IniFormat)
                 settings.remove("windows/brand")
+                settings.setValue("windows/transferLinks", self.transfer)
                 settings.sync()
                 windows_registration.refresh(job.value)
                 installer.launch(job.value)
@@ -90,7 +103,7 @@ class SetupDialog(ProfileDialog):
             except OSError as exc:
                 error = str(exc)
         self.loading.hide()
-        self.desktop.show()
+        self.option.show()
         self.cancel.show()
         self.action.setEnabled(True)
         self.action.setText("Повторить")
@@ -164,12 +177,17 @@ def uninstall_installed(home, confirm):
 
 def start_installed(home):
     target = home / installer.NAME
-    if not target.is_file() and migration.previous(home).is_file():
-        target = migration.previous(home)
     if not target.is_file():
         SetupDialog(home).exec()
         return 0
     try:
+        if getattr(sys, "frozen", False) and installer.digest(target) != installer.digest(Path(sys.executable)):
+            choice = QMessageBox.question(None, NAME, "В профиле уже установлена другая сборка Docami. "
+                "Для переустановки удалите её через параметры Windows, сохранив настройки, "
+                "и повторно запустите скачанный файл.\n\nОткрыть уже установленную копию?",
+                QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
+            if choice != QMessageBox.Yes:
+                return 0
         installer.launch(target)
         return 0
     except OSError as exc:

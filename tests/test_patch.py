@@ -57,7 +57,7 @@ class PatchTests(unittest.TestCase):
             self.addCleanup(dialog.close)
             self.assertTrue(any("исключительно на вашем компьютере" in x.text()
                                 for x in dialog.findChildren(QLabel)))
-            dialog.desktop.setChecked(desktop)
+            dialog.option.setChecked(desktop)
             dialog.show()
             with patch("docami.setup_view.QStandardPaths.writableLocation", return_value=str(self.desktop)), \
                     patch.object(installer.windows_registration, "refresh") as refresh, \

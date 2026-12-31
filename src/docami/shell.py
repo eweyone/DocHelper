@@ -92,10 +92,9 @@ class BaseWindow(QMainWindow):
             last=tuple(int(n) for n in str(previous).split("."))
         except ValueError:
             last=()
-        if last < __windows_version__:
-            if not last or self.show_history():
-                self.settings.setValue("history/latest",current)
-                self.settings.sync()
+        if last < __windows_version__ and self.show_history():
+            self.settings.setValue("history/latest",current)
+            self.settings.sync()
 
     def show_history(self):
         try:

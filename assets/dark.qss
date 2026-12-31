@@ -1,4 +1,7 @@
 QWidget {color:#f0f0f0}
+QFrame#releaseCard {background:#252525;border-color:#383838;}
+QPushButton#releaseToggle:hover {background:#303030;}
+QPushButton#releaseToggle:focus {border-color:#777777;}
 QMainWindow, QStackedWidget, QScrollArea, QWidget#canvas, QDialog, QDialog#history, QDialog#setup, QDialog#preview, QDialog#failure, QMessageBox {background:#1e1e1e}
 QFrame#rail {background:#181818;border-color:#383838}
 QFrame#panel, QFrame#card, QFrame#changeBar, QFrame#changeCard, QPushButton#toolCard, QPushButton#choice, QPushButton, QComboBox, QSpinBox, QComboBox QAbstractItemView, QMenu, QTextEdit, QTableWidget, QTableView, QListWidget, QPlainTextEdit, QLineEdit, QToolTip {background:#252525;color:#f0f0f0;border-color:#383838;selection-background-color:#494949;selection-color:white}

@@ -12,9 +12,10 @@ from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import QApplication, QMessageBox
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "src"))
+sys.path[:0] = [str(ROOT / "src"), str(ROOT)]
 from docami import github_releases as github, installer, updates, __version__
 import main as entry
+from publisher import OUT
 
 
 def managed_window(home, source, target):
@@ -25,6 +26,10 @@ def managed_window(home, source, target):
     passed = []
 
     def inspect():
+        history = app.activeModalWidget()
+        if isinstance(history, entry.HistoryDialog):
+            history.accept()
+            return
         window = next((w for w in app.topLevelWidgets() if isinstance(w, entry.Window)), None)
         if window and window.updates.installed and ready.exists():
             control = window.updates
@@ -82,7 +87,7 @@ def simulate_github(source, cache, key, previous):
 
 def main():
     key = updates.PUBLIC_KEY.read_bytes()
-    source = max((ROOT / "dist" / "transfer").glob(f"*-{__version__}"),
+    source = max(OUT.glob(f"*-{__version__}"),
                  key=lambda path: int(path.name.split("-")[0]))
     (ROOT / "output").mkdir(exist_ok=True)
     with TemporaryDirectory(dir=ROOT / "output") as tmp:
@@ -95,7 +100,7 @@ def main():
         previous = "0.0.1b"
         release = simulate_github(source, cache, key, previous)
         entries = CArchiveReader(str(cache / "candidate.exe"))
-        if entries.extract(r"config\update.pub") != key:
+        if entries.extract(str(Path("config") / updates.PUBLIC_KEY.name)) != key:
             raise ValueError("В сборке другой открытый ключ.")
         helper = cache / "apply.exe"
         helper.write_bytes(target.read_bytes())

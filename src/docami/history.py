@@ -4,9 +4,9 @@ from datetime import datetime
 import re
 
 from PySide6.QtCore import QDate, QLocale, Qt
-from PySide6.QtWidgets import QDialog, QScrollArea, QWidget
+from PySide6.QtWidgets import QDialog, QFrame, QLabel, QPushButton, QScrollArea, QWidget
 from . import NAME, __version__, CHANGELOG, windows_version
-from .widgets import box, button, label, panel, row
+from .widgets import box, button, icon, label, row
 
 
 @dataclass
@@ -46,12 +46,70 @@ def releases(path=CHANGELOG):
     return items
 
 
+class ReleaseCard(QFrame):
+    """Первый заголовок выпуска остаётся на виду, подробности создаём при открытии."""
+
+    def __init__(self, release, dark):
+        super().__init__()
+        self.setObjectName("releaseCard")
+        self.release = release
+        self.ink = "#cdcdcd" if dark else "#566988"
+        self.details = None
+        self.body = box(self, pad=2, gap=0)
+        self.toggle = QPushButton()
+        self.toggle.setObjectName("releaseToggle")
+        self.toggle.setCheckable(True)
+        self.toggle.setAutoDefault(False)
+        self.toggle.setCursor(Qt.PointingHandCursor)
+        self.body.addWidget(self.toggle)
+        title = release.groups[0][0]
+        self.toggle.setAccessibleName(f"{release.version} · {title}")
+        heading = box(self.toggle, horizontal=True, gap=12)
+        heading.setContentsMargins(13, 8, 12, 8)
+        label(heading, release.version, "currentRelease")
+        label(heading, title, "releaseTitle", weight=1)
+        self.arrow = label(heading, "")
+        for item in self.toggle.findChildren(QLabel):
+            item.setAttribute(Qt.WA_TransparentForMouseEvents)
+        self.toggle.toggled.connect(self.expand)
+        self.expand(False)
+
+    def expand(self, opened):
+        self.arrow.setPixmap(icon("down" if opened else "right", self.ink).pixmap(19, 19))
+        self.toggle.setAccessibleDescription("Свернуть" if opened else "Развернуть")
+        if opened and self.details is None:
+            self.details = self.create_details()
+            self.body.addWidget(self.details)
+        if self.details is not None:
+            self.details.setVisible(opened)
+
+    def create_details(self):
+        details = QWidget()
+        content = box(details, gap=7)
+        content.setContentsMargins(16, 0, 16, 15)
+        locale = QLocale(QLocale.Russian, QLocale.Russia)
+        day = locale.toString(self.release.date, "d MMMM yyyy")
+        if self.release.version == __version__:
+            day += "   ·   Установлена"
+        label(content, day, "sub")
+        for index, (title, points) in enumerate(self.release.groups):
+            if index:
+                content.addSpacing(3)
+                label(content, title, "strong", True)
+            for text in points:
+                line = row(content, 8)
+                label(line, "•", "accent").setAlignment(Qt.AlignTop)
+                point = label(line, text, "change", True, 1)
+                point.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        return details
+
+
 class HistoryDialog(QDialog):
     def __init__(self,parent,items):
         super().__init__(parent)
         self.setWindowTitle(NAME + " · История изменений")
         self.setObjectName("history")
-        self.resize(604,min(582,parent.height()-26))
+        self.resize(660,min(670,parent.height()-26))
         self.setMinimumSize(450,360)
         layout=box(self,pad=23,gap=15)
         header=row(layout,12)
@@ -64,25 +122,13 @@ class HistoryDialog(QDialog):
         canvas=QWidget()
         canvas.setObjectName("canvas")
         scroll.setWidget(canvas)
-        feed=box(canvas,gap=12)
-        locale=QLocale(QLocale.Russian,QLocale.Russia)
-        for release in items:
-            card=panel(feed,pad=19,gap=8)
-            heading=row(card,9)
-            label(heading,release.version,"heading")
-            if release.version==__version__:
-                label(heading,"Установлена","currentRelease")
-            heading.addStretch()
-            label(heading,locale.toString(release.date,"d MMMM yyyy"),"sub")
-            for title,points in release.groups:
-                card.addSpacing(4)
-                label(card,title,"strong",True)
-                for text in points:
-                    line=row(card,8)
-                    label(line,"•","accent").setAlignment(Qt.AlignTop)
-                    point=label(line,text,"change",True,1)
-                    point.setTextInteractionFlags(Qt.TextSelectableByMouse)
-            card.setSizeConstraint(card.SizeConstraint.SetMinimumSize)
+        feed=box(canvas,gap=9)
+        feed.setContentsMargins(0, 0, 7, 0)
+        feed.setSizeConstraint(feed.SizeConstraint.SetMinAndMaxSize)
+        for index, release in enumerate(items):
+            card = ReleaseCard(release, parent.property("dark"))
+            feed.addWidget(card)
+            card.toggle.setChecked(index == 0)
         feed.addStretch()
         footer=row(layout)
         if hasattr(parent, "updates"):

@@ -100,12 +100,12 @@ def probe(target):
                        env=dict(os.environ, PYINSTALLER_RESET_ENVIRONMENT="1"))
 
 
-def start_checked(target, mode="--updated", attempts=450):
+def start_checked(target):
     """Дождаться рабочего окна. Не завершать зависший процесс принудительно."""
     token = uuid4().hex
     ready = target.parent / "updates" / token
-    process = launch(target, mode, token)
-    for _ in range(attempts):
+    process = launch(target, "--updated", token)
+    for _ in range(450):
         if ready.exists():
             ready.unlink(missing_ok=True)
             return True

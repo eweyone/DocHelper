@@ -11,7 +11,7 @@ from PyInstaller.archive.readers import CArchiveReader
 from docami import CHANGELOG, NAME, __version__
 from docami.github_releases import LOOKUP, repository_name
 from docami.history import releases
-from docami.updates import digest, metadata, validate_file
+from docami.updates import PUBLIC_KEY, digest, metadata, validate_file
 
 
 def gh(*args, cwd=None, notes=None):
@@ -83,7 +83,7 @@ def create_draft(folder, key):
         shutil.copyfile(folder / "releases" / release.filename, exe)
         validate_file(exe, release)
         archive = CArchiveReader(str(exe))
-        if (archive.extract(r"config\update.pub") != key or
+        if (archive.extract(str(Path("config") / PUBLIC_KEY.name)) != key or
                 archive.extract("CHANGELOG.md") != CHANGELOG.read_bytes()):
             raise ValueError("Ключ или история внутри EXE отличаются. Проверьте версию сборки.")
         (work / "latest.json").write_bytes(raw)
