@@ -4,9 +4,10 @@ from tempfile import TemporaryDirectory
 import os
 import unittest
 from unittest.mock import patch
-from PySide6.QtCore import QTimer
-from PySide6.QtWidgets import QApplication, QPushButton
-from docami.history import HistoryDialog, releases
+from PySide6.QtCore import QTimer, Qt
+from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QApplication, QLabel, QPushButton, QScrollArea
+from docami.history import HistoryDialog, ReleaseCard, releases
 from docami import CHANGELOG, __version__, windows_version
 from docami.window import Window
 from test_documents import setUpModule
@@ -55,11 +56,59 @@ class HistoryTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 windows_version(invalid)
 
+    def test_collapsed_releases_and_keyboard(self):
+        items = releases()
+        for dark in (True, False):
+            self.w.appearance.choose(dark)
+            dialog = HistoryDialog(self.w, items)
+            self.addCleanup(dialog.close)
+            dialog.show()
+            QTest.qWait(50)
+            cards = dialog.findChildren(ReleaseCard)
+            self.assertEqual(len(cards), len(items))
+            self.assertTrue(cards[0].details.isVisible())
+            self.assertTrue(all(not c.toggle.isChecked() and c.details is None for c in cards[1:]))
+            for item, card in zip(items, cards):
+                texts = [lab.text() for lab in card.toggle.findChildren(QLabel) if lab.text()]
+                self.assertEqual(texts, [item.version, item.groups[0][0]])
+            if os.getenv("DOCAMI_SCREENSHOTS"):
+                mode = "dark" if dark else "light"
+                dialog.grab().save(str(ROOT/"output"/f"release-history-{mode}.png"))
+            cards[1].toggle.click()
+            self.assertTrue(cards[1].details.isVisible())
+            self.assertTrue(cards[0].toggle.isChecked())
+            self.assertEqual([x.text() for x in cards[1].details.findChildren(QLabel,"change")],
+                             [point for _, points in items[1].groups for point in points])
+            QTest.keyClick(cards[1].toggle, Qt.Key_Space)
+            self.assertFalse(cards[1].details.isVisible())
+            cards[0].toggle.click()
+            self.assertFalse(cards[0].details.isVisible())
+            dialog.resize(450,360)
+            QApplication.processEvents()
+            self.assertEqual(dialog.findChild(QScrollArea).horizontalScrollBar().maximum(), 0)
+            dialog.close()
+
+    def test_first_start_and_menu_reset_expansion(self):
+        states = []
+        def inspect():
+            dialog = QApplication.activeModalWidget()
+            if isinstance(dialog, HistoryDialog):
+                cards = dialog.findChildren(ReleaseCard)
+                states.append([i for i, card in enumerate(cards) if card.toggle.isChecked()])
+                cards[1].toggle.click()
+                dialog.accept()
+        for show in (self.w.restore_session, self.w.version_button.click):
+            QTimer.singleShot(60, inspect)
+            show()
+        self.assertEqual(states, [[0], [0]])
+
     def test_once_after_update(self):
         w=self.w
         with patch.object(w,"show_history",return_value=True) as popup:
             w.restore_session()
-            popup.assert_not_called()
+            w.restore_session()
+            popup.assert_called_once()
+            popup.reset_mock()
             major,minor,patch_number,_ = windows_version(__version__)
             with patch("docami.shell.__windows_version__",(major,minor,patch_number+1,1)):
                 w.restore_session()

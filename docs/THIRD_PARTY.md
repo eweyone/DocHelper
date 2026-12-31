@@ -2,7 +2,7 @@
 
 В сборке для Windows x64 используются неизменённые библиотеки из пакетов PyPI. При запуске PyInstaller извлекает динамические библиотеки Qt во временную папку.
 
-Для загрузки обновлений с GitHub Releases используются модули urllib и ssl из стандартной библиотеки Python.
+Для загрузки обновлений с GitHub Releases используются модули urllib и ssl из стандартной библиотеки Python. Подпись пакетов Ed25519 проверяется с помощью cryptography. Встроенный в программу ключ открытый. Инструменты издателя используют DPAPI Windows для локальной защиты закрытого ключа и поддерживают зашифрованные резервные копии PKCS#8.
 
 Для чтения контейнеров Word 97–2003 используется [olefile 0.47](https://pypi.org/project/olefile/0.47/) (BSD, лицензия в licenses/olefile). Текстовые фрагменты разбираются по [спецификации MS-DOC](https://learn.microsoft.com/en-us/openspecs/office_file_formats/ms-doc/a30a9a42-cf78-4974-b99f-d559639ee383). Для ярлыков используется системный [IShellLinkW](https://learn.microsoft.com/en-us/windows/win32/api/shobjidl_core/nn-shobjidl_core-ishelllinkw) и общий [AppUserModelID](https://learn.microsoft.com/en-us/windows/win32/shell/appids) Windows.
 

@@ -9,14 +9,14 @@ from unittest.mock import patch
 
 from test_documents import setUpModule
 from ui_helpers import ROOT, wait
-from PySide6.QtCore import QFile, QStandardPaths
+from PySide6.QtCore import QFile, QSettings, QStandardPaths
 from PySide6.QtNetwork import QLocalSocket
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication, QMessageBox
 
 from docami import (__version__, installer, instance, migration, uninstall,
                     windows_brand, windows_registration as registry)
-from docami.setup_view import UninstallDialog
+from docami.setup_view import SetupDialog, UninstallDialog, start_installed
 from docami.shell import Job
 from docami.window import Window
 
@@ -107,46 +107,104 @@ class ProfileTests(unittest.TestCase):
                 helper.unlink(missing_ok=True)
         self.company_unchanged()
 
-    def test_migration_with_old_update_helper(self):
+    def previous_install(self):
         source = migration.previous(self.home)
         old = source.parent
         (old/"updates").mkdir(parents=True)
-        source.write_bytes(b"upgraded")
+        source.write_bytes(b"previous")
         (old/"updates/seen.json").write_bytes(b"sequence")
-        (old/"preferences.ini").write_bytes(b"settings")
+        (old/"updates/candidate.exe").write_bytes(b"unrelated download")
+        (old/"preferences.ini").write_bytes(b"[theme]\ndark=true\n")
         windows_brand.shortcut(self.desktop, source)
-        token = "1"*32
-        busy = installer.file_lock(old, "install.lock")
-        with patch.object(installer, "start_checked", return_value=True) as start:
-            migration.migrate(self.home, token)
-            start.assert_called_once_with(self.target, "--migrated", attempts=300)
-        self.assertTrue((old/"updates"/token).is_file())
-        self.assertEqual(self.target.read_bytes(), b"upgraded")
-        self.assertEqual((self.home/"preferences.ini").read_bytes(), b"settings")
-        self.assertEqual((self.home/"updates/seen.json").read_bytes(), b"sequence")
-        windows_brand.refresh(self.target, source)
-        self.assertTrue(windows_brand.points_to(self.desktop/"Docami.lnk", self.target))
-        busy.unlock()
-        migration.finish(self.home)
-        self.assertFalse(source.exists())
+        setup = self.root / "download.exe"
+        setup.write_bytes(b"manual setup")
+        return source, setup
+
+    def test_manual_install_instead_of_launching_previous(self):
+        source, setup = self.previous_install()
+        with patch.object(SetupDialog, "exec", return_value=0) as prompt, patch.object(installer, "launch") as launch:
+            start_installed(self.home)
+            prompt.assert_called_once()
+            launch.assert_not_called()
+        self.assertFalse(self.target.exists())
+        self.assertTrue(windows_brand.points_to(self.desktop/"Docami.lnk", source))
+        target = migration.install_manual(self.home, setup, True)
+        self.assertEqual(target.read_bytes(), setup.read_bytes())
+        self.assertEqual((self.home/"preferences.ini").read_bytes(), (source.parent/"preferences.ini").read_bytes())
+        self.assertFalse((self.home/"updates").exists())
+        self.assertFalse((self.home/"backup").exists())
+        windows_brand.refresh(target, source)
+        self.assertTrue(windows_brand.points_to(self.desktop/"Docami.lnk", target))
+        self.assertTrue(windows_brand.points_to(self.menu/"Docami.lnk", target))
+        self.assertEqual(source.read_bytes(), b"previous")
+        self.assertEqual((source.parent/"updates/candidate.exe").read_bytes(), b"unrelated download")
         self.company_unchanged()
 
-    def test_migration_failure_leaves_previous_files(self):
-        source = migration.previous(self.home)
-        source.parent.mkdir()
-        source.write_bytes(b"first")
-        prefs = source.parent / "preferences.ini"
-        prefs.write_bytes(b"first settings")
-        with patch.object(installer, "start_checked", side_effect=OSError):
-            with self.assertRaises(OSError):
-                migration.migrate(self.home)
-        self.assertFalse(self.target.exists())
-        self.assertEqual(prefs.read_bytes(), b"first settings")
+    def test_installer_busy_then_success(self):
+        source, setup = self.previous_install()
+        old = source.parent
+        busy = installer.file_lock(old, "install.lock")
+        self.addCleanup(busy.unlock)
+        dialog = SetupDialog(self.home)
+        self.addCleanup(dialog.close)
+        dialog.show()
+        dialog.activateWindow()
+        QApplication.processEvents()
+        self.assertTrue(dialog.option.isChecked())
+        self.assertTrue(dialog.transfer)
+        with (patch.object(sys, "executable", str(setup)), patch.object(installer, "launch") as launch,
+              patch.object(QMessageBox, "warning") as warn, patch.object(registry, "refresh") as register):
+            dialog.action.click()
+            wait(dialog)
+            launch.assert_not_called()
+            register.assert_not_called()
+            warn.assert_called_once()
+            self.assertTrue(dialog.option.isVisible())
+            self.assertFalse(self.target.exists())
+            busy.unlock()
+            release = Event()
+            install = migration.install_manual
+            with patch.object(migration, "install_manual", side_effect=lambda *a: (release.wait(8), install(*a))[1]):
+                dialog.action.click()
+                try:
+                    self.assertTrue(dialog.loading.isVisible())
+                    if os.getenv("DOCAMI_SCREENSHOTS"):
+                        QTest.qWait(350)
+                        dialog.grab().save(str(ROOT/"output/loading-migration.png"))
+                finally:
+                    release.set()
+                    wait(dialog)
+            launch.assert_called_once_with(self.target)
+            register.assert_called_once_with(self.target)
+        settings = QSettings(str(self.home/"preferences.ini"), QSettings.IniFormat)
+        self.assertTrue(settings.value("windows/transferLinks", False, type=bool))
+        self.assertTrue(settings.value("theme/dark", False, type=bool))
+        self.assertEqual(dialog.result(), 1)
+        self.company_unchanged()
+
+    def test_manual_install_without_settings(self):
+        source, setup = self.previous_install()
+        migration.install_manual(self.home, setup, False)
+        self.assertFalse((self.home/"preferences.ini").exists())
+        self.assertTrue((source.parent/"preferences.ini").is_file())
+        self.company_unchanged()
+
+    def test_no_overwrite_of_existing_install_or_settings(self):
+        source, setup = self.previous_install()
+        self.home.mkdir()
+        prefs = self.home/"preferences.ini"
+        prefs.write_bytes(b"new settings")
+        migration.install_manual(self.home, setup, True)
+        self.assertEqual(prefs.read_bytes(), b"new settings")
         self.target.write_bytes(b"other")
         with self.assertRaises(installer.UpdateError):
-            migration.migrate(self.home)
-        migration.finish(self.home)
-        self.assertEqual(source.read_bytes(), b"first")
+            migration.install_manual(self.home, setup, True)
+        with (patch.object(sys, "frozen", True, create=True), patch.object(sys, "executable", str(setup)),
+              patch.object(QMessageBox, "question", return_value=QMessageBox.No),
+              patch.object(installer, "launch") as launch):
+            start_installed(self.home)
+            launch.assert_not_called()
+        self.assertEqual(source.read_bytes(), b"previous")
         self.assertEqual(self.target.read_bytes(), b"other")
 
     def test_cancel_and_delete_settings(self):

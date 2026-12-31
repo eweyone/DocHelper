@@ -33,7 +33,7 @@ class DraftTests(unittest.TestCase):
         p.record_build(exe)
         archive = self.enterContext(patch.object(draft, "CArchiveReader"))
         self.extract = archive.return_value.extract
-        self.extract.side_effect = {r"config\update.pub": self.pub,
+        self.extract.side_effect = {r"config\docami-update.pub": self.pub,
                                     "CHANGELOG.md": draft.CHANGELOG.read_bytes()}.__getitem__
         self.remote = []
         self.actions = []

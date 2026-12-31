@@ -21,13 +21,11 @@ from docami.updates import (PUBLIC_KEY, Release, digest, metadata, atomic,
                                validate_file, MAX_METADATA, verify)
 
 LOCAL = Path(os.environ["LOCALAPPDATA"])
-HOME = LOCAL / "DocamiPublisher"
-# Не перемещаем и не заменяем существующий ключ издателя.
-if not (HOME / "signing.dpapi").exists() and (LOCAL / "DocHelperPublisher" / "signing.dpapi").is_file():
-    HOME = LOCAL / "DocHelperPublisher"
+HOME = LOCAL / "DocamiPublisher" / "v2"
 PRIVATE = HOME / "signing.dpapi"
 DIST = PROJECT / "dist"
-OUT = DIST / "transfer"
+# Прошлые пакеты подписаны другим ключом. Не смешиваем две истории.
+OUT = DIST / "transfer-docami"
 RECEIPT = PROJECT / "build" / "verified.json"
 
 
@@ -57,7 +55,7 @@ def dpapi(data, protect):
 
 def keypair():
     if not PRIVATE.is_file():
-        raise ValueError("Нет ключа владельца. Используйте setup_keys.bat или восстановите резервную копию.")
+        raise ValueError("На этом ПК нет ключа подписи Docami. Для переноса используйте restore_keys.bat.")
     key = Ed25519PrivateKey.from_private_bytes(dpapi(PRIVATE.read_bytes(), False))
     if PUBLIC_KEY.read_bytes() != key.public_key().public_bytes_raw():
         raise ValueError("Ключ владельца не соответствует открытому ключу программы.")
@@ -65,7 +63,7 @@ def keypair():
 
 
 def setup(restore=False):
-    HOME.mkdir(exist_ok=True)
+    HOME.mkdir(parents=True, exist_ok=True)
     if PRIVATE.exists():
         if restore:
             raise ValueError("Ключ уже существует. Замена запрещена.")
@@ -73,13 +71,15 @@ def setup(restore=False):
         print("Существующая пара ключей проверена.")
         return
     if restore:
+        if not PUBLIC_KEY.is_file():
+            raise ValueError(f"Скопируйте открытый ключ {PUBLIC_KEY.name} с ПК издателя в папку config.")
         path = local(Path(input("Путь к резервной копии PEM: ").strip().strip('"')))
         key = serialization.load_pem_private_key(path.read_bytes(), getpass("Пароль: ").encode())
         if not isinstance(key, Ed25519PrivateKey) or key.public_key().public_bytes_raw() != PUBLIC_KEY.read_bytes():
             raise ValueError("Эта копия не подходит для ключа издателя.")
     else:
         if PUBLIC_KEY.exists() or OUT.exists():
-            raise ValueError("Выпуски или открытый ключ уже существуют. Восстановите исходный ключ.")
+            raise ValueError("Выпуски или открытый ключ Docami уже существуют. Используйте restore_keys.bat.")
         PUBLIC_KEY.parent.mkdir(parents=True, exist_ok=True)
         key = Ed25519PrivateKey.generate()
     sealed = dpapi(key.private_bytes_raw(), True)

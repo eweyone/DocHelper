@@ -14,7 +14,7 @@ from docami import __version__, __windows_version__, PROFILE, NAME, ASSETS, CHAN
 from docami.history import releases
 from publisher import DIST, RECEIPT, PUBLIC_KEY, record_build
 
-CONFIG = ("update.pub",)
+CONFIG = (PUBLIC_KEY.name,)
 ALLOWED_MODULES = sys.stdlib_module_names | {
     "docami", "olefile", "_pyi_rth_utils", "PySide6", "shiboken6", "cryptography",
     "pypdfium2", "pypdfium2_cfg", "pypdfium2_raw",
@@ -32,7 +32,7 @@ def main():
     RECEIPT.parent.mkdir(parents=True, exist_ok=True)
     RECEIPT.unlink(missing_ok=True)
     if not PUBLIC_KEY.exists() or PUBLIC_KEY.stat().st_size != 32:
-        raise RuntimeError("Нужен открытый ключ. При первом запуске используйте setup_keys.bat.")
+        raise RuntimeError(f"Скопируйте открытый ключ издателя {PUBLIC_KEY.name} в папку config.")
     releases()
     dist=DIST
     dist.mkdir(parents=True,exist_ok=True)
@@ -88,6 +88,8 @@ def main():
         check_modules(archive.open_embedded_archive("PYZ.pyz").toc)
         if {Path(k).name for k in entries if Path(k).parent == Path("config")} != set(CONFIG):
             raise RuntimeError("Неверный состав настроек.")
+        if archive.extract(str(Path("config") / PUBLIC_KEY.name)) != PUBLIC_KEY.read_bytes():
+            raise RuntimeError("Открытый ключ в сборке отличается от ключа издателя.")
         if {p for p in entries if Path(p).suffix.lower() == ".md" and Path(p).parts[0] != "licenses"} != {
                 CHANGELOG.name, "THIRD_PARTY.md"}:
             raise RuntimeError("Неверный состав документации.")

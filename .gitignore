@@ -13,6 +13,7 @@
 !/prepare_update.bat
 !/rollback.bat
 !/backup_key.bat
+!/restore_keys.bat
 !/install.bat
 !/requirements.txt
 !/run.bat

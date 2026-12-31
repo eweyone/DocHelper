@@ -8,7 +8,7 @@ if "--self-test" in sys.argv:
     os.environ["QT_QPA_PLATFORM"]="offscreen"
 
 from PySide6.QtWidgets import QApplication, QMessageBox
-from PySide6.QtCore import QLocale, QStandardPaths, QTimer
+from PySide6.QtCore import QLocale, QStandardPaths
 from docami.setup_view import start_installed, uninstall_installed
 from docami import windows_brand, windows_registration, installer, instance, migration, __version__, PROFILE, NAME
 from docami.updates import PUBLIC_KEY
@@ -33,19 +33,11 @@ def main():
         return installer.helper(home, __version__, sys.argv[-1] == "restart")
     if not smoke and sys.argv[1:] in (["--uninstall"], ["--confirm-uninstall"]):
         return uninstall_installed(home, sys.argv[1] == "--confirm-uninstall")
-    updated = (len(sys.argv) == 3 and sys.argv[1] in ("--updated", "--migrated")
+    updated = (len(sys.argv) == 3 and sys.argv[1] == "--updated"
                and re.fullmatch("[0-9a-f]{32}", sys.argv[2]))
-    migrated = updated and sys.argv[1] == "--migrated"
     if smoke:
         lock = installer.instance_lock(Path.cwd())
         if lock is None:
-            return 1
-    elif migration.from_previous(home):
-        try:
-            migration.migrate(home, sys.argv[2] if updated else None)
-            return 0
-        except (OSError, installer.UpdateError) as exc:
-            QMessageBox.warning(None, NAME, f"Не удалось перенести Docami в новый профиль.\n{exc}")
             return 1
     elif installer.managed(home):
         lock = installer.instance_lock(home, updated)
@@ -91,15 +83,15 @@ def main():
             (home / "updates" / sys.argv[2]).touch()
         target = home / installer.NAME
         windows_registration.refresh(target)
-    if installer.managed(home) and (migrated or window.settings.value("windows/brand") != __version__):
+    if installer.managed(home) and window.settings.value("windows/brand") != __version__:
+        transfer = window.settings.value("windows/transferLinks", False, type=bool)
         try:
-            windows_brand.refresh(target, migration.previous(home) if migrated else None)
+            windows_brand.refresh(target, migration.previous(home) if transfer else None)
         except (OSError, installer.UpdateError) as exc:
             QMessageBox.warning(window, NAME, f"Не удалось обновить ярлык.\n{exc}")
         else:
             window.settings.setValue("windows/brand", __version__)
-            if migrated:
-                QTimer.singleShot(1000, lambda: migration.finish(home))
+            window.settings.remove("windows/transferLinks")
     return app.exec()
 
 

@@ -34,6 +34,37 @@ class PublisherTests(unittest.TestCase):
                 p.setup(True)
                 self.assertEqual(p.keypair().public_key().public_bytes_raw(), original)
 
+    def test_second_publisher_with_separate_profile(self):
+        primary = p.HOME
+        secondary = primary/"secondary"
+        with patch.object(p, "getpass", return_value="only-a-temporary-test"):
+            p.backup()
+            pem, = primary.glob("backup*.pem")
+            with (patch.multiple(p, HOME=secondary, PRIVATE=secondary/"test.dpapi"),
+                  patch("builtins.input", return_value=str(pem))):
+                with self.assertRaises(ValueError):
+                    p.setup()
+                p.setup(True)
+                self.assertEqual(p.keypair().public_key().public_bytes_raw(), p.PUBLIC_KEY.read_bytes())
+                exe = primary/"new.exe"
+                exe.write_bytes(b"second build")
+                p.record_build(exe)
+                folder = p.prepare()
+        release = u.metadata(folder, p.keypair().public_key().public_bytes_raw())[0]
+        self.assertEqual(release.product, "Docami/windows-x64/v1")
+        u.validate_file(folder/"releases"/release.filename, release)
+
+    def test_wrong_public_key_blocks_import(self):
+        with patch.object(p, "getpass", return_value="only-a-temporary-test"):
+            p.backup()
+            pem, = p.HOME.glob("backup*.pem")
+            destination = p.HOME/"not-created.dpapi"
+            with (patch.object(p, "PRIVATE", destination), patch("builtins.input", return_value=str(pem))):
+                p.PUBLIC_KEY.write_bytes(b"x"*32)
+                with self.assertRaises(ValueError):
+                    p.setup(True)
+            self.assertFalse(destination.exists())
+
     def test_open_only_completed_local_package(self):
         exe = p.DIST / "Docami-test.exe"
         exe.write_bytes(b"test")

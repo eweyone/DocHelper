@@ -13,7 +13,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from PySide6.QtCore import QFile
 from PySide6.QtWidgets import QApplication
 
-from docami import PROFILE, NAME, LEGACY_PROFILE, updates, installer
+from docami import PROFILE, NAME, updates, installer
 from build_windows import check_modules
 
 
@@ -32,7 +32,7 @@ class SplitTests(unittest.TestCase):
         for product in ("DocHelper", "DocHelperDocuments", "Docami", "OtherApp"):
             raw = json.dumps(asdict(replace(release, product=product+"/windows-x64/v1"))).encode()
             args = raw, key.sign(raw), key.public_key().public_bytes_raw()
-            if product in (LEGACY_PROFILE, NAME):
+            if product == NAME:
                 checked = updates.verify(*args)
                 self.assertEqual(checked.product, product+"/windows-x64/v1")
                 self.assertEqual(checked.filename, f"{product}-1.0.0-1.exe")
@@ -78,7 +78,7 @@ class SplitTests(unittest.TestCase):
     def test_profile(self):
         self.assertEqual(PROFILE, "Docami")
         release = updates.Release(42, "0.5.2b", 1, "0"*64, "test")
-        self.assertEqual(release.product, "DocHelperDocuments/windows-x64/v1")
-        self.assertEqual(release.filename, "DocHelperDocuments-0.5.2b-42.exe")
+        self.assertEqual(release.product, "Docami/windows-x64/v1")
+        self.assertEqual(release.filename, "Docami-0.5.2b-42.exe")
         self.assertEqual(NAME, "Docami")
         self.assertEqual(installer.NAME, PROFILE + ".exe")

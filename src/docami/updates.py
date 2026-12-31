@@ -10,12 +10,12 @@ from tempfile import NamedTemporaryFile
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
-from . import ROOT, LEGACY_PRODUCT, DOCAMI_PRODUCT, PRODUCT, NAME, __version__, windows_version
+from . import ROOT, PRODUCT, NAME, __version__, windows_version
 from .progress import report
 from . import github_releases as github
 from .github_releases import UpdateError
 
-PUBLIC_KEY = ROOT / "config" / "update.pub"
+PUBLIC_KEY = ROOT / "config" / "docami-update.pub"
 LIMIT = 512 * 1024**2
 MAX_METADATA = 65536
 
@@ -37,9 +37,7 @@ class Release:
 
     @property
     def filename(self):
-        # Имя вложения входит в протокол обновлений, в профиле оно не используется.
-        prefix = self.product.split("/", 1)[0]
-        return f"{prefix}-{self.version}-{self.sequence}.exe"
+        return f"{NAME}-{self.version}-{self.sequence}.exe"
 
     def applies(self, current):
         if self.rollback_from:
@@ -68,7 +66,7 @@ def verify(raw, signature, key):
     try:
         fields = json.loads(raw)
         release = Release(**fields)
-        if (fields.get("product") not in (LEGACY_PRODUCT, DOCAMI_PRODUCT)
+        if (fields.get("product") != PRODUCT
                 or type(release.sequence) is not int or not 0 < release.sequence < 2**63
                 or type(release.size) is not int or not 0 < release.size <= LIMIT
                 or not re.fullmatch("[0-9a-f]{64}", release.sha256)
