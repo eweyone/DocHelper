@@ -1,12 +1,14 @@
 """Виртуальные ряды страниц и ограниченный рендер снимков. В UI попадают только QImage."""
+from bisect import bisect_right
+from itertools import accumulate
 from collections import OrderedDict
-from PySide6.QtCore import (QAbstractListModel, QMimeData, QModelIndex, QObject, QPoint, QRect,
+from PySide6.QtCore import (QAbstractListModel, QEvent, QMimeData, QModelIndex, QObject, QPoint, QRect,
                             QSize, Qt, QTimer, Signal)
-from PySide6.QtGui import QColor, QDrag, QPainter, QPen, QPixmap
-from PySide6.QtWidgets import (QApplication, QComboBox, QLabel, QListView, QScrollArea,
-                               QSizePolicy, QStyledItemDelegate, QWidget)
+from PySide6.QtGui import QColor, QDrag, QPainter, QPen, QPixmap, QRegion
+from PySide6.QtWidgets import (QApplication, QComboBox, QLabel, QAbstractItemView, QScrollArea,
+                               QSizePolicy, QToolTip, QWidget)
 
-from .document_menu import FileName
+from .document_menu import FileName, file_icon
 from .widgets import box, button, label, row
 from .result_preview import read_page
 from .pdf_operations import MAX_PAGES
@@ -110,7 +112,8 @@ class Pages(QAbstractListModel):
             return
         i = index.row()
         if role in (Qt.DisplayRole, Qt.AccessibleTextRole, Qt.ToolTipRole):
-            return f"Страница {i+1} из {len(self.items)}, источник {caption(self.items[i])}"
+            state = "отмечена" if i in self.view.checked else "не отмечена"
+            return f"Страница {i+1} из {len(self.items)}, источник {caption(self.items[i])}, {state}"
         if role == Qt.CheckStateRole:
             return Qt.Checked if i in self.view.checked else Qt.Unchecked
 
@@ -118,61 +121,28 @@ class Pages(QAbstractListModel):
         return super().flags(index) | Qt.ItemIsUserCheckable | Qt.ItemIsDragEnabled
 
 
-class Tile(QStyledItemDelegate):
-    def sizeHint(self, option, index):
-        return self.parent().tile_size()
+class SourcePages:
+    """Снимки добавляются только в конец. Номера в модели стабильны до очистки сеанса."""
 
-    def paint(self, p, option, index):
-        view = self.parent()
-        i = index.row()
-        ref = view.model().items[i]
-        dark = view.window().property("dark")
-        accent = QColor("#95bfff" if dark else "#175da6")
-        ink = QColor("#f1f1f1" if dark else "#202328")
-        sub = QColor("#b9bcbf" if dark else "#565e67")
-        checked = i in view.checked
-        current = i == view.currentIndex().row()
-        rect = option.rect.adjusted(6,4,-6,-5)
-        image = view.renderer.request(ref, 230, view.devicePixelRatioF())
-        p.save()
-        p.setRenderHint(QPainter.SmoothPixmapTransform)
-        area = rect.adjusted(2,2,-2,-(45 if view.output else 24))
-        if image:
-            photo = QRect(QPoint(), image.size().scaled(area.size(), Qt.KeepAspectRatio))
-            photo.moveCenter(area.center())
-            p.drawImage(photo, image)
-        else:
-            p.fillRect(area,QColor("#3b3d40" if dark else "#dcdde0"))
-            if image is False:
-                p.setPen(ink)
-                p.drawText(area,Qt.AlignCenter,"Ошибка")
-        if current or checked:
-            p.setPen(QPen(accent,2,Qt.SolidLine if checked or view.hasFocus() else Qt.DashLine))
-            p.setBrush(Qt.NoBrush)
-            frame = photo if image else area
-            p.drawRoundedRect(frame.adjusted(-1,-1,1,1),3,3)
-        check = QRect(rect.topLeft(),QSize(17,17))
-        p.setPen(accent if checked else sub)
-        p.setBrush(accent if checked else QColor("#252627" if dark else "white"))
-        p.drawRoundedRect(check,3,3)
-        if checked:
-            p.setRenderHint(QPainter.Antialiasing)
-            p.setPen(QPen(QColor("#142139" if dark else "#ffffff"),2))
-            center = check.center()
-            p.drawPolyline([center+QPoint(-4,0),center+QPoint(-1,3),center+QPoint(5,-4)])
-        if current and view.hasFocus():
-            p.fillRect(rect.x(),rect.bottom()-1,rect.width(),2,accent)
-        p.setPen(accent if current or checked else ink)
-        line = QRect(rect.x(), area.bottom()+3, rect.width(), 20)
-        p.drawText(line,Qt.AlignCenter, f"Страница {i+1}" if view.output else str(i+1))
-        if view.output:
-            p.setPen(sub)
-            p.drawText(line.translated(0,19), Qt.AlignCenter,
-                       p.fontMetrics().elidedText(caption(ref),Qt.ElideMiddle,line.width()))
-        p.restore()
+    def __init__(self, sources):
+        self.sources = tuple(sources)
+        self.starts = list(accumulate((s.pages for s in sources), initial=0))
+
+    def __len__(self):
+        return self.starts[-1]
+
+    def group(self, i):
+        return bisect_right(self.starts, i)-1
+
+    def __getitem__(self, i):
+        if not 0 <= i < len(self):
+            raise IndexError(i)
+        group = self.group(i)
+        return self.sources[group], i-self.starts[group]
 
 
-class PageStrip(QListView):
+class PageStrip(QAbstractItemView):
+    """Плоская модель для клавиатуры и диктора. Геометрия хранится только по группам."""
     focusPage = Signal(int)
     selectionEdited = Signal()
     tooMany = Signal()
@@ -180,6 +150,7 @@ class PageStrip(QListView):
     shift = Signal(int)
     remove = Signal()
     mime = "application/x-docami-page-selection"
+    header = 29
 
     def __init__(self, renderer, output=False):
         super().__init__()
@@ -187,45 +158,28 @@ class PageStrip(QListView):
         self.output = output
         self.checked = set()
         self.anchor = 0
-        self.press = self.marker = None
+        self.press = self.marker = self.hover = None
+        self.tops = [0]
+        self.columns = 1
+        self.height_px = 100
         self.setModel(Pages(self))
         self.setObjectName("resultStrip" if output else "inputStrip")
-        self.setAccessibleName("Страницы результата" if output else "Страницы источника")
-        self.setItemDelegate(Tile(self))
-        self.setFlow(QListView.LeftToRight)
-        self.setWrapping(False)
-        self.setUniformItemSizes(True)
-        self.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-        self.setHorizontalScrollMode(QListView.ScrollPerPixel)
-        self.setSelectionMode(QListView.SingleSelection)
+        self.setAccessibleName("Страницы результата" if output else "Все страницы источников")
+        self.setAccessibleDescription("Стрелки для просмотра, пробел для отметки, Shift для диапазона." +
+                                      ("" if output else " Ctrl+пробел — весь файл, Ctrl+A — все файлы."))
+        self.setMouseTracking(True)
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.setVerticalScrollMode(QAbstractItemView.ScrollPerPixel)
+        self.setSelectionMode(QAbstractItemView.SingleSelection)
         self.setAcceptDrops(output)
-        self.setResizeMode(QListView.Adjust)
         self.setMinimumSize(50,84)
         self.renderer.changed.connect(self.viewport().update)
         self.selectionModel().currentChanged.connect(self.focused)
         self.edge = QTimer(self,interval=45)
         self.edge.timeout.connect(self.scroll_edge)
-        self.reveal = QTimer(self,singleShot=True)
-        self.reveal.timeout.connect(self.reveal_current)
 
     def sizeHint(self):
         return QSize(225, 90)
-
-    def tile_size(self):
-        height = max(80,self.viewport().height())
-        width = min(158,max(78,int((height-25)*.72)+14))
-        if self.output:
-            width = max(114, min(230, max(width, self.viewport().width()//max(1,self.model().rowCount()))))
-        return QSize(width,height)
-
-    def resizeEvent(self, event):
-        super().resizeEvent(event)
-        self.scheduleDelayedItemsLayout()
-        self.reveal.start(0)
-
-    def reveal_current(self):
-        if self.currentIndex().isValid() and self.marker is None:
-            self.scrollTo(self.currentIndex())
 
     def reset_items(self, items, current=0, checked=()):
         model = self.model()
@@ -234,76 +188,270 @@ class PageStrip(QListView):
         self.anchor = max(0,current)
         model.items = items
         model.endResetModel()
+        self.updateGeometries()
         if items:
             self.setCurrentIndex(model.index(current))
             self.scrollTo(self.currentIndex())
         self.selectionEdited.emit()
 
+    def append_sources(self, sources):
+        model = self.model()
+        items = SourcePages(sources)
+        model.beginInsertRows(QModelIndex(), model.rowCount(), len(items)-1)
+        model.items = items
+        model.endInsertRows()
+        self.updateGeometries()
+        if not self.currentIndex().isValid():
+            self.setCurrentIndex(model.index(0))
+        self.viewport().update()
+
+    def updateGeometries(self):
+        if self.model() is None:
+            return
+        width, height = self.viewport().width(), self.viewport().height()
+        items = self.model().items
+        if self.output:
+            self.height_px = max(96, min(180, height//3))
+            total = len(items)*self.height_px
+        else:
+            # При 900 × 590 в строку помещается три листа. При увеличении растут и миниатюры.
+            self.height_px = max(84, min(166, (height-3*self.header)//3))
+            self.columns = max(1, width//max(92, int(self.height_px*.70)))
+            self.tops = [0]
+            if items:
+                for s in items.sources:
+                    rows = (s.pages+self.columns-1)//self.columns
+                    self.tops.append(self.tops[-1]+self.header+rows*self.height_px)
+            total = self.tops[-1]
+        bar = self.verticalScrollBar()
+        bar.setPageStep(height)
+        bar.setSingleStep(self.height_px//3)
+        bar.setRange(0, max(0,total-height))
+        self.viewport().update()
+
+    def resizeEvent(self, event):
+        current = self.currentIndex()
+        super().resizeEvent(event)
+        self.updateGeometries()
+        if current.isValid() and self.marker is None:
+            self.scrollTo(current)
+
+    def horizontalOffset(self):
+        return 0
+
+    def verticalOffset(self):
+        return self.verticalScrollBar().value()
+
+    def scrollContentsBy(self, dx, dy):
+        self.hover = None
+        self.viewport().update()
+
+    def isIndexHidden(self, index):
+        return False
+
+    def setSelection(self, rect, flags):
+        # Выбор для добавления и фокус просмотра независимы.
+        pass
+
+    def visualRegionForSelection(self, selection):
+        return QRegion(self.viewport().rect())
+
+    def visualRect(self, index):
+        if not index.isValid():
+            return QRect()
+        i = index.row()
+        width = self.viewport().width()
+        offset = self.verticalOffset()
+        if self.output:
+            return QRect(0,i*self.height_px-offset,width,self.height_px)
+        items = self.model().items
+        group = items.group(i)
+        r,c = divmod(i-items.starts[group],self.columns)
+        y = self.tops[group]+self.header+r*self.height_px-offset
+        return QRect(c*width//self.columns,y,width//self.columns,self.height_px)
+
+    def header_rect(self, group):
+        y = min(max(0,self.tops[group]-self.verticalOffset()),
+                self.tops[group+1]-self.verticalOffset()-self.header)
+        return QRect(0,y,self.viewport().width(),self.header)
+
+    def group_at(self, pos):
+        if self.output:
+            return None
+        group = bisect_right(self.tops,pos.y()+self.verticalOffset())-1
+        if 0 <= group < len(self.tops)-1 and self.header_rect(group).contains(pos):
+            return group
+        return None
+
+    def indexAt(self, pos):
+        y = pos.y()+self.verticalOffset()
+        if self.output:
+            return self.model().index(y//self.height_px)
+        g = bisect_right(self.tops,y)-1
+        if not 0 <= g < len(self.tops)-1 or self.group_at(pos) is not None:
+            return QModelIndex()
+        items = self.model().items
+        r = (y-self.tops[g]-self.header)//self.height_px
+        c = pos.x()*self.columns//max(1,self.viewport().width())
+        i = items.starts[g]+r*self.columns+c
+        if i < items.starts[g+1]:
+            return self.model().index(i)
+        return QModelIndex()
+
+    def scrollTo(self, index, hint=QAbstractItemView.EnsureVisible):
+        if not index.isValid():
+            return
+        rect = self.visualRect(index)
+        bar = self.verticalScrollBar()
+        top = 0 if self.output else self.header
+        if rect.top() < top or hint == QAbstractItemView.PositionAtTop:
+            bar.setValue(bar.value()+rect.top()-top)
+        elif rect.bottom() >= self.viewport().height():
+            bar.setValue(bar.value()+rect.bottom()-self.viewport().height()+1)
+
+    def moveCursor(self, action, modifiers):
+        i = self.currentIndex().row()
+        if i < 0:
+            return self.model().index(0)
+        end = self.model().rowCount()-1
+        jump = max(1,self.viewport().height()//self.height_px)*self.columns
+        cursor = QAbstractItemView.CursorAction
+        if not self.output and action in (cursor.MoveUp,cursor.MoveDown):
+            items = self.model().items
+            group = items.group(i)
+            first,last = items.starts[group:group+2]
+            row,col = divmod(i-first,self.columns)
+            if action == cursor.MoveUp:
+                if row:
+                    return self.model().index(i-self.columns)
+                if group == 0:
+                    return self.currentIndex()
+                last = first
+                first = items.starts[group-1]
+                row = (last-first-1)//self.columns
+            elif first+(row+1)*self.columns < last:
+                row += 1
+            elif last <= end:
+                first,last = items.starts[group+1:group+3]
+                row = 0
+            else:
+                return self.currentIndex()
+            return self.model().index(min(last-1,first+row*self.columns+col))
+        changes = {cursor.MoveLeft:-1, cursor.MoveRight:1, cursor.MovePrevious:-1, cursor.MoveNext:1,
+                   cursor.MoveUp:-1, cursor.MoveDown:1, cursor.MovePageUp:-jump, cursor.MovePageDown:jump,
+                   cursor.MoveHome:-i, cursor.MoveEnd:end-i}
+        return self.model().index(max(0,min(end,i+changes.get(action,0))))
+
     def focused(self, index):
         if index.isValid():
             self.focusPage.emit(index.row())
+            self.viewport().update()
 
     def selected_rows(self):
-        return sorted(self.checked) or ([self.currentIndex().row()] if self.currentIndex().isValid() else [])
+        if self.checked or not self.output:
+            return sorted(self.checked)
+        return [self.currentIndex().row()] if self.currentIndex().isValid() else []
+
+    def set_checks(self, rows):
+        if len(rows) > MAX_PAGES:
+            return self.tooMany.emit()
+        self.checked = set(rows)
+        model = self.model()
+        if model.rowCount():
+            model.dataChanged.emit(model.index(0),model.index(model.rowCount()-1),
+                                   [Qt.CheckStateRole,Qt.AccessibleTextRole])
+        self.viewport().update()
+        self.selectionEdited.emit()
+
+    def group_check(self, g):
+        items = self.model().items
+        rows = range(items.starts[g],items.starts[g+1])
+        if len(rows) > MAX_PAGES:
+            return self.tooMany.emit()
+        if self.checked.issuperset(rows):
+            self.set_checks(self.checked.difference(rows))
+        else:
+            self.set_checks(self.checked.union(rows))
 
     def toggle(self, i, mods):
         if mods & Qt.ShiftModifier:
-            if abs(i - self.anchor) >= MAX_PAGES:
+            if abs(i-self.anchor) >= MAX_PAGES:
                 return self.tooMany.emit()
-            group = self.checked.union(range(min(i,self.anchor),max(i,self.anchor)+1))
-            if len(group) > MAX_PAGES:
-                return self.tooMany.emit()
-            self.checked = group
+            self.set_checks(self.checked.union(range(min(i,self.anchor),max(i,self.anchor)+1)))
         else:
-            if i not in self.checked and len(self.checked) == MAX_PAGES:
-                return self.tooMany.emit()
-            self.checked.symmetric_difference_update([i])
             self.anchor = i
-        self.viewport().update()
-        self.model().dataChanged.emit(self.model().index(i), self.model().index(i), [Qt.CheckStateRole])
-        self.selectionEdited.emit()
+            self.set_checks(self.checked ^ {i})
 
     def mousePressEvent(self, e):
         self.press = None
-        index = self.indexAt(e.position().toPoint())
-        if not index.isValid() or e.button()!=Qt.LeftButton:
+        if e.button()!=Qt.LeftButton:
+            return
+        pos = e.position().toPoint()
+        group = self.group_at(pos)
+        if group is not None:
+            if pos.x() >= self.viewport().width()-72:
+                self.group_check(group)
+            return
+        index = self.indexAt(pos)
+        if not index.isValid():
             return
         i = index.row()
-        pos = e.position().toPoint()
-        corner = pos - self.visualRect(index).topLeft()
+        corner = pos-self.visualRect(index).topLeft()
         self.setFocus()
         if self.currentIndex() == index:
             self.focused(index)
         else:
             self.setCurrentIndex(index)
-        if (corner.x()<28 and corner.y()<27) or e.modifiers() & (Qt.ControlModifier|Qt.ShiftModifier):
+        if (corner.x()<30 and corner.y()<34) or (self.output and e.modifiers() & (Qt.ControlModifier|Qt.ShiftModifier)):
             self.toggle(i,e.modifiers())
         else:
             self.anchor = i
-            self.press = pos, i
+            self.press = pos,i
+        e.accept()
+
+    def mouseReleaseEvent(self, e):
+        self.press = None
         e.accept()
 
     def keyPressEvent(self, e):
         i = self.currentIndex().row()
-        if i >= 0 and e.key()==Qt.Key_Space:
-            self.toggle(i,e.modifiers())
-        elif self.output and e.key()==Qt.Key_Delete:
+        if i < 0:
+            return
+        mods = e.modifiers()
+        key = e.key()
+        if key == Qt.Key_Space:
+            if not self.output and mods & Qt.ControlModifier:
+                self.group_check(self.model().items.group(i))
+            else:
+                self.toggle(i,mods)
+        elif key == Qt.Key_A and mods & Qt.ControlModifier:
+            self.set_checks(range(self.model().rowCount()))
+        elif self.output and key == Qt.Key_Delete:
             self.remove.emit()
-        elif self.output and e.modifiers() & Qt.AltModifier and e.key() in (Qt.Key_Left,Qt.Key_Right):
-            self.shift.emit(1 if e.key()==Qt.Key_Right else -1)
-        elif e.key() in (Qt.Key_Return,Qt.Key_Enter):
+        elif self.output and mods & Qt.AltModifier and key in (Qt.Key_Left,Qt.Key_Right,Qt.Key_Up,Qt.Key_Down):
+            self.shift.emit(1 if key in (Qt.Key_Right,Qt.Key_Down) else -1)
+        elif key in (Qt.Key_Return,Qt.Key_Enter):
             self.focused(self.currentIndex())
-        elif i >= 0 and e.key() in (Qt.Key_Left,Qt.Key_Right):
+        elif key in (Qt.Key_Left,Qt.Key_Right,Qt.Key_Up,Qt.Key_Down,Qt.Key_Home,Qt.Key_End,
+                     Qt.Key_PageUp,Qt.Key_PageDown):
             super().keyPressEvent(e)
             current = self.currentIndex().row()
-            if e.modifiers() & Qt.ShiftModifier:
-                self.toggle(current, e.modifiers())
+            if mods & Qt.ShiftModifier:
+                self.toggle(current,mods)
             else:
                 self.anchor = current
         else:
             super().keyPressEvent(e)
 
+    def leaveEvent(self, event):
+        self.hover = None
+        self.viewport().update()
+        super().leaveEvent(event)
+
     def mouseMoveEvent(self, e):
+        self.hover = e.position().toPoint()
+        self.viewport().update()
+
         if not self.press or not e.buttons() & Qt.LeftButton:
             return
         point, i = self.press
@@ -324,6 +472,7 @@ class PageStrip(QListView):
 
     def dragEnterEvent(self, event):
         if self.output and event.source() in (self, self.input) and event.mimeData().hasFormat(self.mime):
+            self.drag_count = len(event.source().drag_rows)
             event.acceptProposedAction()
         else:
             event.ignore()
@@ -332,7 +481,7 @@ class PageStrip(QListView):
         idx = self.indexAt(pos)
         if not idx.isValid():
             return self.model().rowCount()
-        return idx.row() + int(pos.x()>self.visualRect(idx).center().x())
+        return idx.row() + int(pos.y()>self.visualRect(idx).center().y())
 
     def dragMoveEvent(self, event):
         self.marker = event.position().toPoint()
@@ -344,10 +493,10 @@ class PageStrip(QListView):
     def scroll_edge(self):
         if self.marker is None:
             return
-        bar = self.horizontalScrollBar()
-        if self.marker.x()<30:
+        bar = self.verticalScrollBar()
+        if self.marker.y()<30:
             bar.setValue(bar.value()-18)
-        elif self.marker.x()>self.viewport().width()-30:
+        elif self.marker.y()>self.viewport().height()-30:
             bar.setValue(bar.value()+18)
         self.viewport().update()
 
@@ -363,26 +512,142 @@ class PageStrip(QListView):
             self.transfer.emit(src is self, src.drag_rows, self.position(event.position().toPoint()))
             event.acceptProposedAction()
 
+    def viewportEvent(self, e):
+        if e.type() == QEvent.ToolTip:
+            g = self.group_at(e.pos())
+            if g is not None:
+                source = self.model().items.sources[g]
+                QToolTip.showText(e.globalPos(),str(source.path)+"\nCtrl+пробел — отметить весь файл",self)
+                return True
+        return super().viewportEvent(e)
+
     def paintEvent(self, e):
-        super().paintEvent(e)
-        if not self.model().rowCount() or self.marker is not None:
-            with QPainter(self.viewport()) as p:
-                if not self.model().rowCount():
-                    dark = self.window().property("dark")
-                    if self.output:
-                        area = self.viewport().rect().adjusted(12,10,-12,-10)
-                        p.setPen(QPen(QColor("#5c5c5c" if dark else "#bfc2c7"),1,Qt.DashLine))
-                        p.setBrush(QColor("#252627" if dark else "#ffffff"))
-                        p.drawRoundedRect(area,4,4)
-                    p.setPen(QColor("#f1f1f1" if dark else "#202328"))
-                    p.drawText(self.viewport().rect(),Qt.AlignCenter,
-                               "Перетащите страницы сюда\nили нажмите «Вставить»" if self.output else "Добавьте файлы")
-                if self.marker is not None:
-                    i = self.position(self.marker)
-                    x = self.visualRect(self.model().index(i-1)).right() if i else 3
-                    x = max(3,min(x,self.viewport().width()-4))
-                    p.setPen(QPen(QColor("#95bfff" if self.window().property("dark") else "#175da6"),3))
-                    p.drawLine(x,6,x,self.viewport().height()-6)
+        dark = self.window().property("dark")
+        self.accent = QColor("#95bfff" if dark else "#175da6")
+        self.ink = QColor("#f1f1f1" if dark else "#202328")
+        self.sub = QColor("#b9bcbf" if dark else "#565e67")
+        self.paper = QColor("#252627" if dark else "white")
+        self.stroke = QColor("#414446" if dark else "#dcdde0")
+        self.tint = QColor("#233c5e" if dark else "#e4f0ff")
+        rect = self.viewport().rect()
+        items = self.model().items
+        offset = self.verticalOffset()
+        rows = rect.height()//self.height_px+2
+        with QPainter(self.viewport()) as p:
+            p.setRenderHint(QPainter.SmoothPixmapTransform)
+            p.setRenderHint(QPainter.Antialiasing)
+            if not items:
+                p.setPen(self.ink)
+                if self.output:
+                    area = rect.adjusted(10,10,-10,-10)
+                    p.setPen(QPen(self.sub,1,Qt.DashLine))
+                    p.setBrush(self.paper)
+                    p.drawRoundedRect(area,4,4)
+                    p.setPen(self.ink)
+                    p.drawText(area,Qt.AlignCenter,"Новый PDF\n\nПеретащите страницы\nили добавьте их\nкнопкой внизу")
+                else:
+                    p.drawText(rect,Qt.AlignCenter,"Перетащите сюда PDF или фото\nJPG, JPEG, PNG")
+            elif self.output:
+                start = offset//self.height_px
+                for i in range(start,min(len(items),start+rows)):
+                    self.paint_page(p,i)
+            else:
+                g = bisect_right(self.tops,offset)-1
+                while g < len(items.sources) and self.tops[g] < offset+rect.height():
+                    row = max(0,(offset-self.tops[g]-self.header)//self.height_px)
+                    start = items.starts[g]+row*self.columns
+                    for i in range(start,min(items.starts[g+1],start+rows*self.columns)):
+                        self.paint_page(p,i)
+                    self.paint_header(p,g)
+                    g += 1
+            if self.marker is not None:
+                i = self.position(self.marker)
+                y = max(3,min(i*self.height_px-offset,rect.height()-4))
+                p.setPen(QPen(self.accent,3))
+                p.drawLine(4,y,rect.width()-4,y)
+                badge = QRect(rect.right()-100, y+1 if y < 28 else y-26, 96, 25)
+                p.fillRect(badge,self.accent)
+                p.setPen(self.paper)
+                p.drawText(badge,Qt.AlignCenter,f"Листов {self.drag_count}")
+
+    def paint_check(self, p, pos, checked, partial=False):
+        check = QRect(pos,QSize(20,20))
+        p.setPen(QPen(self.accent if checked else self.sub,1.4))
+        p.setBrush(self.accent if checked else self.paper)
+        p.drawRoundedRect(check,4,4)
+        if checked:
+            p.setPen(QPen(self.paper,2))
+            center = check.center()
+            if partial:
+                p.drawLine(center+QPoint(-5,0),center+QPoint(6,0))
+            else:
+                p.drawPolyline([center+QPoint(-5,0),center+QPoint(-1,4),center+QPoint(6,-4)])
+
+    def paint_header(self, p, g):
+        rect = self.header_rect(g)
+        items = self.model().items
+        s = items.sources[g]
+        k = sum(items.starts[g] <= i < items.starts[g+1] for i in self.checked)
+        p.fillRect(rect,self.paper)
+        p.setPen(self.stroke)
+        p.drawLine(rect.topLeft(),rect.topRight())
+        p.drawPixmap(rect.topLeft()+QPoint(10,4),file_icon(s.path.suffix.lower(),21))
+        text = f"{k} из {s.pages}"
+        left = rect.width()-82-p.fontMetrics().horizontalAdvance(text)
+        name = p.fontMetrics().elidedText(s.path.name,Qt.ElideMiddle,max(0,left-44))
+        p.setPen(self.ink)
+        p.drawText(rect.adjusted(37,0,0,0),Qt.AlignVCenter,name)
+        p.setPen(self.accent if k else self.sub)
+        p.drawText(rect.adjusted(left,0,0,0),Qt.AlignVCenter,text)
+        if self.hover and rect.contains(self.hover) and self.hover.x()>=rect.width()-72:
+            p.fillRect(rect.adjusted(rect.width()-72,0,0,0),self.tint)
+        self.paint_check(p,rect.topRight()+QPoint(-65,4),k,0<k<s.pages)
+        p.setPen(self.ink)
+        p.drawText(rect.adjusted(rect.width()-38,0,0,0),Qt.AlignVCenter,"Все")
+
+    def paint_page(self,p,i):
+        rect = self.visualRect(self.model().index(i))
+        if not self.viewport().rect().intersects(rect):
+            return
+        ref = self.model().items[i]
+        checked = i in self.checked
+        current = i == self.currentIndex().row()
+        hovered = self.hover is not None and rect.contains(self.hover)
+        if self.output or checked or hovered:
+            p.fillRect(rect.adjusted(2,2,-2,-2),self.tint if checked or hovered else self.paper)
+        area = rect.adjusted(30,5,-7,-22)
+        if self.output:
+            area.setLeft(9)
+            area.setWidth(min(106,int(rect.width()*.38)))
+            area.setBottom(rect.bottom()-7)
+        image = self.renderer.request(ref,230,self.devicePixelRatioF())
+        if image:
+            photo = QRect(QPoint(),image.size().scaled(area.size(),Qt.KeepAspectRatio))
+            photo.moveCenter(QPoint(area.center().x() if self.output else rect.center().x(),area.center().y()))
+            if photo.left() < area.left():
+                photo.moveLeft(area.left())
+            p.drawImage(photo,image)
+        else:
+            p.fillRect(area,self.stroke)
+            if image is False:
+                p.setPen(self.ink)
+                p.drawText(area,Qt.AlignCenter,"Ошибка")
+        if checked or current:
+            p.setBrush(Qt.NoBrush)
+            p.setPen(QPen(self.accent,2,Qt.SolidLine if checked else Qt.DashLine))
+            p.drawRoundedRect(rect.adjusted(3,3,-3,-3),4,4)
+        if current and self.hasFocus():
+            p.fillRect(rect.x()+6,rect.bottom()-4,rect.width()-12,3,self.accent)
+        self.paint_check(p,rect.topLeft()+QPoint(7,7),checked)
+        p.setPen(self.accent if current or checked else self.ink)
+        if self.output:
+            line = QRect(area.right()+10,rect.center().y()-23,rect.width()-area.right()-17,22)
+            p.drawText(line,Qt.AlignVCenter,f"Страница {i+1}")
+            p.setPen(self.sub)
+            p.drawText(line.translated(0,23),Qt.AlignVCenter,
+                       p.fontMetrics().elidedText(caption(ref),Qt.ElideMiddle,line.width()))
+        else:
+            p.drawText(QRect(rect.x(),area.bottom()+1,rect.width(),21),Qt.AlignCenter,str(ref[1]+1))
 
 
 class PageViewer(QWidget):

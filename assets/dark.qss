@@ -63,11 +63,10 @@ QPushButton#link, QPushButton#browseFile, QLabel#accent, QPushButton#tab:checked
 QGraphicsView#preview {background:#171819;border-color:#171819}
 QPushButton#tab:checked {border-bottom-color:#95bfff}
 QFrame#workspace[hovering="true"], QLabel[chosen="true"], QPushButton#fileAction:hover, QPushButton#fileAction:focus, QPushButton#link:focus {background:#233c5e;border-color:#95bfff}
-QTabBar#sources::tab {color:#f1f1f1}
-QTabBar#sources::tab:selected, QTabBar#sources::tab:hover {background:#233c5e;color:#95bfff}
-QTabBar#sources::tab:selected:focus {border-color:#95bfff}
-QListView#inputStrip, QListView#resultStrip {background:#202122;border-color:#3b3d40;color:#f1f1f1}
-QListView#resultStrip {background:#171819}
+QSplitter#composition::handle {background:#414446}
+QSplitter#composition::handle:hover {background:#95bfff}
+QAbstractItemView#inputStrip, QAbstractItemView#resultStrip {background:#202122;border-color:#3b3d40;color:#f1f1f1}
+QAbstractItemView#resultStrip {background:#171819}
 QPushButton#tab:focus {background:#233c5e}
 QPushButton#link:disabled {color:#929292;background:transparent}
 QComboBox:disabled, QSpinBox:disabled {color:#929292;background:#202122}

@@ -170,11 +170,11 @@ QFrame#workspace[hovering="true"] {background:#e4f0ff; border:1px dashed #175da6
 QPushButton#fileAction {padding:2px;background:transparent;border:1px solid transparent}
 QPushButton#fileAction:hover, QPushButton#fileAction:focus, QPushButton#link:focus {background:#e4f0ff;border:1px solid #175da6}
 QLabel[chosen="true"] {background:#e4f0ff;border:1px solid #175da6;border-radius:4px}
-QTabBar#sources::tab {background:transparent;color:#202328;padding:5px 3px;border-radius:3px}
-QTabBar#sources::tab:selected, QTabBar#sources::tab:hover {background:#e4f0ff;color:#175da6}
-QTabBar#sources::tab:selected:focus {border:1px solid #175da6}
-QListView#inputStrip, QListView#resultStrip {background:#f6f6f6;border:0;border-top:1px solid #dcdde0;border-bottom:1px solid #dcdde0}
-QListView#resultStrip {background:#e6e7e9}
+QCheckBox#allPages::indicator {width:19px;height:19px}
+QSplitter#composition::handle {background:#dcdde0}
+QSplitter#composition::handle:hover {background:#175da6}
+QAbstractItemView#inputStrip, QAbstractItemView#resultStrip {background:#f6f6f6;border:0;border-top:1px solid #dcdde0;border-bottom:1px solid #dcdde0}
+QAbstractItemView#resultStrip {background:#e6e7e9}
 QPushButton#tab {padding:8px 10px}
 QPushButton#tab:focus {background:#e4f0ff}
 QPushButton#link:disabled {color:#78849a;background:transparent}

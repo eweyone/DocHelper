@@ -245,10 +245,9 @@ class BatchViewTests(unittest.TestCase):
         with patch.object(QFileDialog, "getOpenFileNames", return_value=([str(self.a),str(self.b)], "")):
             p.browse.click()
         wait(self.w)
-        p.all.click()
-        p.insert.click()
-        p.tabs.setCurrentIndex(1)
-        p.insert.click()
+        p.add_all.click()
+        p.input.setCurrentIndex(p.input.model().index(2))
+        QTest.keyClick(p.input,Qt.Key_Space)
         p.insert.click()
         QTest.keyClick(p.output, Qt.Key_Delete)
         for _ in range(2):
@@ -259,7 +258,7 @@ class BatchViewTests(unittest.TestCase):
         self.assertTrue(self.w.active_work())
         p.start.click()
         wait(self.w)
-        self.assertIn("подпис", p.warning.text())
+        self.assertIn("подпис", p.warning.text().lower())
         p.preview.page_list.setCurrentIndex(1)
         wait(self.w)
         self.assertEqual(p.preview.index, 1)
