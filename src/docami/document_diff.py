@@ -377,6 +377,35 @@ def location(area):
     return f"{vertical}, {horizontal}"
 
 
+def scan_runs(doc):
+    """Границы групп сканов в индексах pages. В empty хранятся номера с единицы."""
+    numbers = set(doc.empty)
+    for number in doc.empty:
+        if number-1 not in numbers:
+            start = number-1
+        if number+1 not in numbers:
+            yield start, number
+
+
+def scan_gaps(before, after):
+    """Места вставок в непрерывном блоке сканов. Порядок прежних страниц сохраняется."""
+    extra = len(after) - len(before)
+    # score[i][k] — максимум точных совпадений от пары (i, i+k).
+    # Разные изображения остаются парой для визуальной проверки, если пропуск не улучшает результат.
+    score = [[0] * (extra+1) for _ in range(len(before)+1)]
+    for i in reversed(range(len(before))):
+        for k in reversed(range(extra+1)):
+            paired = score[i+1][k] + (before[i] == after[i+k])
+            score[i][k] = max(paired, score[i][k+1]) if k < extra else paired
+
+    k = 0
+    for i, image in enumerate(before):
+        while k < extra and score[i][k] > score[i+1][k] + (image == after[i+k]):
+            yield i+k
+            k += 1
+    yield from range(len(before)+k, len(after))
+
+
 def page_pairs(first, second, mixed):
     """Сохраняем исходные индексы после вставки непарной страницы без слов."""
     pages = [list(range(len(doc.pages))) for doc in (first, second)]
@@ -385,12 +414,21 @@ def page_pairs(first, second, mixed):
         shorter, longer = (first, second)[short], (first, second)[1-short]
         # Из-за перевёрстки Word одно лишь изменение числа текстовых страниц не доказывает вставку.
         extra = min(len(longer.pages)-len(shorter.pages), len(longer.empty)-len(shorter.empty))
-        for number in longer.empty:
-            if extra <= 0 or number > len(pages[short]):
+        for start, stop in scan_runs(longer):
+            if extra <= 0:
                 break
-            if pages[short][number-1]+1 not in shorter.empty:
-                pages[short].insert(number-1, None)
-                extra -= 1
+            # Не сопоставляем одинаковые картинки по разные стороны текстовой страницы.
+            previous = []
+            for i in pages[short][start:stop]:
+                if i+1 not in shorter.empty:
+                    break
+                previous.append(shorter.pages[i])
+            count = min(extra, stop-start-len(previous))
+            if count:
+                current = longer.pages[start:start+len(previous)+count]
+                for offset in scan_gaps(previous, current):
+                    pages[short].insert(start+offset, None)
+                extra -= count
     return zip_longest(*pages)
 
 
@@ -403,10 +441,15 @@ def page_changes(first, second, mixed):
         def page_info(title, details, regions=areas, category=STRUCTURE, missing=None):
             return Change("page",(0,0),(0,0),Info(title,details,category),regions,missing)
         if None in pair:
-            if mixed and n+1 not in (second if pair[0] is None else first).empty:
+            present = second if pair[0] is None else first
+            if mixed and n+1 not in present.empty:
                 continue
+            details = f"Страница {n+1}"
+            if mixed and any(a <= n < b and present.pages[a:b].count(present.pages[n]) > 1
+                             for a,b in scan_runs(present)):
+                details += " · Есть одинаковые сканы. Проверьте позицию вручную."
             yield page_info("Страница добавлена" if pair[0] is None else "Страница удалена",
-                            f"Страница {n+1}",missing=pair.index(None))
+                            details,missing=pair.index(None))
             continue
         sides = list(zip((first,second),pair))
         dimensions = [doc.dimensions[i] for doc,i in sides]
