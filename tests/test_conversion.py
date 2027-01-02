@@ -121,7 +121,7 @@ class ConversionTests(unittest.TestCase):
         page.pick([path])
         wait(window)
         self.assertEqual(page.sheet.count(), 3)
-        page.choices["csv"][0].click()
+        page.examples.buttons[".csv"].click()
         self.assertEqual(page.sheet.currentData(), "Один")
         self.assertFalse(page.orientation.isVisible())
 
@@ -370,7 +370,7 @@ class ConversionTests(unittest.TestCase):
         window.convert_link.click()
         page = window.conversion
         drop(page.drop, [self.txt])
-        page.choices["pdf"][0].click()
+        page.examples.buttons[".pdf"].click()
         dest = self.txt.with_suffix(".pdf")
         with patch.object(QFileDialog, "getSaveFileName", side_effect=[("", ""), (str(dest), "")]) as ask:
             page.action.click()
@@ -440,7 +440,7 @@ class ConversionTests(unittest.TestCase):
         badge = window.convert_link.findChild(QLabel, "betaBadge")
         self.assertEqual(badge.text(), "Beta")
         self.assertEqual(window.convert_link.toolTip(), "Возможна нестабильная работа")
-        self.assertEqual(len(window.findChildren(QLabel, "betaBadge")), 3)
+        self.assertEqual(len(window.findChildren(QLabel, "betaBadge")), 2)
         QTest.mouseClick(window.convert_link, Qt.LeftButton, pos=badge.geometry().center())
         self.assertEqual(window.pages.currentIndex(), 2)
         page = window.conversion
@@ -455,7 +455,7 @@ class ConversionTests(unittest.TestCase):
             self.assertGreaterEqual(badge.x() - window.convert_link.fontMetrics().horizontalAdvance(
                 window.convert_link.text()) - window.convert_link.iconSize().width() - 26, 4)
             for paths in ([self.docx], [self.txt], [self.csv], [self.pdf], [self.xlsx],
-                          *([photo] for photo in photos), photos, []):
+                          *([photo] for photo in photos), []):
                 page.pick(paths)
                 wait(window)
                 active = {{"editable": ".docx", "jpg": ".jpeg"}.get(k, "."+k)
@@ -479,7 +479,7 @@ class ConversionTests(unittest.TestCase):
         self.assertLess(window.home.x(), window.compare_link.x())
         self.assertLess(window.compare_link.x(), window.convert_link.x())
         self.assertFalse(hasattr(window, "documents"))
-        self.assertTrue(window.appearance.auto.isChecked())
+        self.assertTrue(window.appearance.system)
         window.resize(1600, 900)
         QApplication.processEvents()
         badge = window.convert_link.findChild(QLabel, "betaBadge")
@@ -493,7 +493,7 @@ class ConversionTests(unittest.TestCase):
         QTest.qWait(350)
         self.assertIsNone(window.appearance.cover)
         self.assertNotEqual(original, window.appearance.dark)
-        self.assertFalse(window.appearance.auto.isChecked())
+        self.assertFalse(window.appearance.system)
         window.settings_button.click()
         self.assertTrue(window.appearance.isVisible())
         window.settings.sync()
@@ -501,7 +501,7 @@ class ConversionTests(unittest.TestCase):
         self.addCleanup(other.close)
         self.assertEqual(other.appearance.dark, not original)
         self.assertFalse(other.appearance.system)
-        window.appearance.auto.click()
+        window.appearance.selector.setCurrentIndex(0)
         window.appearance.follow(Qt.ColorScheme.Dark)
         self.assertTrue(window.appearance.dark)
         window.appearance.follow(Qt.ColorScheme.Light)

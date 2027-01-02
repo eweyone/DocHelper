@@ -53,7 +53,7 @@ def main():
     if smoke:
         if len(PUBLIC_KEY.read_bytes()) != 32:
             return 1
-        if window.pages.count() != 5 or window.pages.currentIndex() != 0:
+        if window.pages.count() != 4 or window.pages.currentIndex() != 0:
             return 1
         window.theme_button.click()
         window.theme_button.click()
@@ -65,7 +65,8 @@ def main():
                 or any(drop.icons.keys() != FORMATS.keys() for drop in page.drops)):
             return 1
         import pypdfium2 as pdf
-        with pdf.PdfDocument.new() as book:
+        from docami.pdf_runtime import pdf_lock
+        with pdf_lock, pdf.PdfDocument.new() as book:
             book.new_page(200, 200).close()
         history.close()
         for index in range(window.pages.count()):

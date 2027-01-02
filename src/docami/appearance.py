@@ -1,10 +1,10 @@
 """Тема Docami и элементы управления настройками."""
 from PySide6.QtCore import Qt, QSize, QEasingCurve, QVariantAnimation, QPropertyAnimation
-from PySide6.QtGui import QColor, QPainter, QPixmap
+from PySide6.QtGui import QColor, QPainter
 from PySide6.QtWidgets import (QApplication, QCheckBox, QGraphicsOpacityEffect, QLabel,
-                               QPushButton, QWidget)
+                               QComboBox, QPushButton, QWidget)
 from . import ASSETS, NAME
-from .widgets import box, button, icon, label, panel, row, theme
+from .widgets import box, icon, label, panel, row, theme
 
 
 class Switch(QCheckBox):
@@ -57,29 +57,6 @@ class Switch(QCheckBox):
                 p.drawRoundedRect(x-2, y-2, 48, 28, 14, 14)
 
 
-def preview(dark):
-    image = QPixmap(236, 88)
-    image.fill(Qt.transparent)
-    with QPainter(image) as p:
-        p.setRenderHint(QPainter.Antialiasing)
-        p.setPen(Qt.NoPen)
-
-        def rect(x, y, w, h, light, night):
-            p.setBrush(QColor(night if dark else light))
-            p.drawRoundedRect(x, y, w, h, min(h/2, 5), min(h/2, 5))
-
-        rect(0, 0, 236, 88, "#ffffff", "#252627")
-        rect(0, 0, 236, 16, "#f6f6f6", "#202122")
-        for x in (8, 64, 120):
-            rect(x, 6, 42, 4, "#bfc2c7", "#55585b")
-        rect(8, 14, 42, 2, "#175da6", "#95bfff")
-        for x, key in ((10, "compare"), (89, "convert")):
-            rect(x, 27, 71, 51, "#f6f6f6", "#303030")
-            icon(key, "#95bfff" if dark else "#175da6").paint(p, x+8, 35, 18, 18)
-            rect(x+8, 62, 45, 4, "#bfc2c7", "#55585b")
-    return image
-
-
 class Appearance(QWidget):
     def __init__(self, window):
         super().__init__()
@@ -92,27 +69,14 @@ class Appearance(QWidget):
         self.cover = None
         layout = box(self)
         card = panel(layout, pad=16, gap=10)
-        label(card, "Тема", "heading")
-        self.auto = Switch(card, "Использовать тему Windows", self.system, self.sync)
+        line = row(card)
+        label(line, "Тема", "strong", weight=1)
+        self.selector = QComboBox()
+        self.selector.setAccessibleName("Тема")
+        self.selector.addItems(["Как в Windows", "Светлая", "Тёмная"])
+        self.selector.currentIndexChanged.connect(lambda i: self.sync(True) if i == 0 else self.choose(i == 2))
+        line.addWidget(self.selector)
         self.info = label(card, "", "sub", True)
-        tiles = row(card, 16)
-        self.choices = []
-        for dark, name in enumerate(("Светлая", "Тёмная")):
-            tile = button(tiles, "", lambda d=bool(dark): self.choose(d), "choice", weight=1)
-            tile.setProperty("preview", True)
-            tile.setAccessibleName(name)
-            tile.setCheckable(True)
-            tile.setMinimumSize(250, 162)
-            body = box(tile, pad=12)
-            sample = label(body, "")
-            sample.setAlignment(Qt.AlignCenter)
-            sample.setPixmap(preview(dark))
-            bottom = row(body)
-            picture = label(bottom, "")
-            label(bottom, name, "strong", weight=1)
-            mark = label(bottom, "", "accent")
-            self.choices.append((tile, picture, mark))
-        label(card, "При ручном выборе темы синхронизация с Windows отключится.", "sub", True)
         enabled = settings.value("theme/winter", True, type=bool)
         self.winter = Switch(card, "Снег и гирлянда на главной", enabled, self.set_winter)
         window.winter.setVisible(enabled)
@@ -140,8 +104,8 @@ class Appearance(QWidget):
             self.owner.settings.setValue("theme/dark", self.dark)
 
     def choose(self, dark):
-        if self.auto.isChecked():
-            self.auto.setChecked(False)
+        if self.system:
+            self.sync(False)
         self.apply(dark)
 
     def apply(self, dark):
@@ -158,6 +122,7 @@ class Appearance(QWidget):
         if not self.system:
             w.settings.setValue("theme/dark", dark)
         w.setProperty("dark", dark)
+        w.settings_dialog.setProperty("dark", dark)
         css = theme()
         if dark:
             css += "\n" + (ASSETS/"dark.qss").read_text(encoding="utf-8")
@@ -179,10 +144,6 @@ class Appearance(QWidget):
         w.theme_button.setToolTip(hint)
         w.theme_button.setAccessibleName(hint)
         self.update_info()
-        for i, (tile, picture, mark) in enumerate(self.choices):
-            tile.setChecked(i == dark)
-            picture.setPixmap(icon("moon" if i else "sun", accent).pixmap(19, 19))
-            mark.setText("●" if i == dark else "○")
         if animate:
             self.cover = overlay = QLabel(w)
             overlay.setAttribute(Qt.WA_TransparentForMouseEvents)
@@ -200,6 +161,9 @@ class Appearance(QWidget):
             self.fade.start()
 
     def update_info(self):
+        self.selector.blockSignals(True)
+        self.selector.setCurrentIndex(1 + int(self.dark) if not self.system else 0)
+        self.selector.blockSignals(False)
         self.info.setText(f"{NAME} меняет тему вместе с Windows." if self.system
                           else f"Выбранная тема действует только в {NAME}.")
 

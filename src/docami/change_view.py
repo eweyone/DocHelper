@@ -216,6 +216,7 @@ class ChangeBar(QFrame):
         self.list.setModel(ChangeList(page, self.list))
         self.list.setItemDelegate(ChangeRow(self.list))
         self.list.selectionModel().currentChanged.connect(self.navigate)
+        self.list.clicked.connect(lambda index: self.page.go_to_change(index.row()))
         body.addWidget(self.list, 1)
         self.empty = label(body, "", "sub", True, 1)
         self.legend = QFrame()

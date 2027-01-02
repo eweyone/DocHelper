@@ -1,11 +1,11 @@
 """Стартовая страница, прямые вкладки и настройки."""
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QIcon
-from PySide6.QtWidgets import QLabel, QStackedWidget
+from PySide6.QtWidgets import QDialog, QScrollArea, QLabel, QStackedWidget
 
 from . import ASSETS, NAME
 from .appearance import Appearance
-from .batch_view import BatchPanel
+from .pdf_editor import PdfEditor
 from .conversion_view import Conversion, beta_badge
 from .document_view import DocumentComparison
 from .shell import BaseWindow
@@ -16,7 +16,7 @@ from .winter import Winter
 
 class Window(BaseWindow):
     name = NAME
-    stages = ("Главная", "Сравнение", "Конвертация", "Редактор PDF", "Настройки")
+    stages = ("Главная", "Сравнение", "Конвертация", "Редактор PDF")
 
     def create_navigation(self, links):
         self.home = button(links, " Главная", lambda: self.go(0), "nav", "home")
@@ -31,6 +31,7 @@ class Window(BaseWindow):
         return self.home, self.compare_link, self.convert_link, self.pdf_link
 
     def go(self, index):
+        self.settings_dialog.close()
         super().go(index)
         self.place_notice()
 
@@ -48,6 +49,7 @@ class Window(BaseWindow):
         self.place_notice()
 
     def create_pages(self):
+        self.setAttribute(Qt.WA_DeleteOnClose)
         start = self.page(pad=18)
         self.winter = Winter(start.parentWidget())
         label(start, "Главная", "title")
@@ -55,7 +57,7 @@ class Window(BaseWindow):
         for i, (key, title, caption) in enumerate((
                 ("compare", "Сравнение", "Сравните две версии документа и посмотрите, что изменилось."),
                 ("convert", "Конвертация", "Преобразуйте один файл или сразу несколько документов."),
-                ("pdf", "Редактор PDF", "Объедините файлы или разделите PDF по страницам и диапазонам.")), 1):
+                ("pdf", "Редактор PDF", "Соберите PDF из страниц и фото или разделите его на части.")), 1):
             tile = button(cards, "", lambda n=i: self.go(n), "toolCard")
             tile.setAccessibleName(title)
             tile.setFixedSize(276, 265)
@@ -82,10 +84,15 @@ class Window(BaseWindow):
         start.addStretch()
         label(start, "Файлы обрабатываются на этом компьютере.", "sub")
         self.document_comparison = DocumentComparison(self, self.page())
-        self.conversion = Conversion(self, self.page(pad=18))
-        self.pdf_editor = BatchPanel(self, pdf=True)
-        self.page(pad=18).addWidget(self.pdf_editor, 1)
-        settings = self.page(pad=18)
+        self.conversion = Conversion(self, self.page(pad=14))
+        self.pdf_editor = PdfEditor(self)
+        self.page(pad=10).addWidget(self.pdf_editor, 1)
+        dialog = self.settings_dialog = QDialog(self)
+        dialog.setWindowTitle("Настройки Docami")
+        dialog.setModal(True)
+        dialog.resize(600, 428)
+        dialog.finished.connect(lambda: self.settings_button.setChecked(False))
+        settings = box(dialog, pad=18)
         label(settings, "Настройки", "title")
         tabs = row(settings, 18)
         self.look = button(tabs, "  Внешний вид", self.open_settings, "tab", "pc")
@@ -96,7 +103,13 @@ class Window(BaseWindow):
         self.appearance = Appearance(self)
         self.update_page = UpdatePage(self.updates)
         self.options.addWidget(self.appearance)
-        self.options.addWidget(self.update_page)
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setWidget(self.update_page)
+        self.options.addWidget(scroll)
+        footer = row(settings)
+        footer.addStretch()
+        button(footer, "Закрыть", dialog.accept, "primary")
 
     def init_theme(self):
         self.appearance.apply(self.appearance.dark)
@@ -105,11 +118,12 @@ class Window(BaseWindow):
         self.appearance.choose(not self.appearance.dark)
 
     def open_settings(self, updates=False):
-        self.go(4)
+        self.settings_button.setChecked(True)
         self.look.setChecked(not updates)
         self.updates_tab.setChecked(updates)
         self.options.setCurrentIndex(int(updates))
+        self.settings_dialog.open()
 
     def active_work(self):
         return bool(self.job or any(self.document_comparison.paths) or self.conversion.paths
-                    or self.conversion.batch.paths or self.pdf_editor.paths)
+                    or self.conversion.batch.paths or self.pdf_editor.composer.sources or self.pdf_editor.parts.paths)

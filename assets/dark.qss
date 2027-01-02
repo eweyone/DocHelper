@@ -61,3 +61,10 @@ QPushButton#panelToggle:focus, QPushButton#panelToggle:checked:focus, QPushButto
 QPushButton#nav:focus, QPushButton#headerAction:focus, QPushButton#theme:focus {background:#3b3d40}
 QPushButton#link, QPushButton#browseFile, QLabel#accent, QPushButton#tab:checked, QLabel#filterName[active="true"] {color:#95bfff}
 QGraphicsView#preview {background:#171819;border-color:#171819}
+QPushButton#tab:checked {border-bottom-color:#95bfff}
+QFrame#workspace[hovering="true"], QLabel[chosen="true"], QPushButton#fileAction:hover, QPushButton#fileAction:focus, QPushButton#link:focus {background:#233c5e;border-color:#95bfff}
+QTabBar#sources::tab {color:#f1f1f1}
+QTabBar#sources::tab:selected, QTabBar#sources::tab:hover {background:#233c5e;color:#95bfff}
+QTabBar#sources::tab:selected:focus {border-color:#95bfff}
+QListView#inputStrip, QListView#resultStrip {background:#202122;border-color:#3b3d40;color:#f1f1f1}
+QListView#resultStrip {background:#171819}

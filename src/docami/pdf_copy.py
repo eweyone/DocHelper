@@ -8,6 +8,7 @@ from PySide6.QtCore import QBuffer, QIODevice
 from PySide6.QtGui import QImage
 
 from docami.files import ReportError
+from .pdf_runtime import serialized
 from docami import ROOT
 from .progress import report
 
@@ -82,6 +83,7 @@ def render_pages(book):
         yield bytes(buf.data()), size
 
 
+@serialized
 def pdf_to_word(source, target):
     import pypdfium2 as pdf
     with pdf.PdfDocument(source) as book:

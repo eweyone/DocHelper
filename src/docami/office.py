@@ -7,6 +7,7 @@ from xml.etree import ElementTree as ET
 from zipfile import ZipFile
 
 from .files import ReportError
+from .pdf_runtime import pdf_lock
 
 # Только постоянный текст команды. Пути с пробелами и кавычками передаются как данные.
 EXPORT = r"""
@@ -121,7 +122,7 @@ def export_pdf(source, target, *, sheet=None, orientation=0, fit=False):
         subprocess.run([str(shell), "-NoProfile", "-NonInteractive", "-STA", "-Command", EXPORT],
                        creationflags=subprocess.CREATE_NO_WINDOW, env=env, check=True, timeout=90,
                        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        with pdf.PdfDocument(target) as document:
+        with pdf_lock, pdf.PdfDocument(target) as document:
             if len(document):
                 return "Microsoft " + kind
     except (OSError, subprocess.SubprocessError, pdf.PdfiumError):

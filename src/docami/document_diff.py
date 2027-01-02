@@ -1,4 +1,5 @@
 """Текст и координаты предпросмотра. Все операции с PDFium идут в одном задании."""
+from contextlib import closing
 from io import BytesIO
 from dataclasses import dataclass, field
 from difflib import SequenceMatcher
@@ -9,6 +10,7 @@ from PySide6.QtCore import QBuffer, QIODevice, QRectF
 from PySide6.QtGui import QImage
 
 from docami.files import ReportError
+from .pdf_runtime import pdf_lock
 from .convert_text import text_to_word
 from .legacy_word import read_doc
 from .progress import report
@@ -182,7 +184,7 @@ def read_document(path, stage="Чтение страниц"):
     else:
         data = path.read_bytes()
     total = 0
-    with pdf.PdfDocument(data) as book:
+    with pdf_lock, pdf.PdfDocument(data) as book:
         if len(book) > 150:
             raise ReportError("Для сравнения выберите документ до 150 страниц.")
         for n in range(len(book)):
@@ -191,27 +193,26 @@ def read_document(path, stage="Чтение страниц"):
             width, height = page.get_size()
             if min(width,height) <= 0:
                 raise ReportError("Неверный размер страницы PDF.")
-            bitmap = page.render(scale=min(2.5, 2300/max(width,height)), rev_byteorder=True)
-            text = page.get_textpage()
-            if text.count_chars() > 100000:
-                raise ReportError("Слишком много текста на одной странице.")
-            start = len(result.words)
-            result.words.extend(page_words(text, bitmap.get_posconv(page), n))
-            if len(result.words) == start:
-                result.empty.append(n+1)
-            image = QImage(bitmap.buffer, bitmap.width, bitmap.height, bitmap.stride, QImage.Format_RGB888)
-            buf = QBuffer()
-            buf.open(QIODevice.WriteOnly)
-            if not image.save(buf, "PNG"):
-                raise ReportError("Не удалось подготовить изображение страницы.")
-            total += buf.size()
-            if total > LIMIT or len(result.words) > 80000:
-                raise ReportError("Большой документ. Для сравнения разделите его на части.")
-            result.pages.append(bytes(buf.data()))
-            result.sizes.append((bitmap.width, bitmap.height))
-            result.dimensions.append((round(width,1),round(height,1)))
-            bitmap.close()
-            text.close()
+            # Bitmap не принадлежит документу. Освобождаем его под общей блокировкой даже при отказе.
+            with closing(page.render(scale=min(2.5, 2300/max(width,height)), rev_byteorder=True)) as bitmap, \
+                    closing(page.get_textpage()) as text:
+                if text.count_chars() > 100000:
+                    raise ReportError("Слишком много текста на одной странице.")
+                start = len(result.words)
+                result.words.extend(page_words(text, bitmap.get_posconv(page), n))
+                if len(result.words) == start:
+                    result.empty.append(n+1)
+                image = QImage(bitmap.buffer, bitmap.width, bitmap.height, bitmap.stride, QImage.Format_RGB888)
+                buf = QBuffer()
+                buf.open(QIODevice.WriteOnly)
+                if not image.save(buf, "PNG"):
+                    raise ReportError("Не удалось подготовить изображение страницы.")
+                total += buf.size()
+                if total > LIMIT or len(result.words) > 80000:
+                    raise ReportError("Большой документ. Для сравнения разделите его на части.")
+                result.pages.append(bytes(buf.data()))
+                result.sizes.append((bitmap.width, bitmap.height))
+                result.dimensions.append((round(width,1),round(height,1)))
             layer = None
             if n+1 not in result.empty:
                 layer = graphic_layer(page)

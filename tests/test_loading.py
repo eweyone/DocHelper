@@ -193,7 +193,7 @@ class LoadingTests(unittest.TestCase):
         src = self.root/"Письмо.txt"
         src.write_text("Программа встречи\n\n10:00   Знакомство с проектом\n10:30   Обсуждение плана\n11:00   Вопросы и ответы", encoding="utf-8")
         page.pick([src])
-        page.choices["pdf"][0].click()
+        page.examples.buttons[".pdf"].click()
         with patch.object(QFileDialog, "getSaveFileName", return_value=("", "")) as chooser:
             self.during_job(page.action, "conversion", page.loading)
             self.assertTrue(page.result)

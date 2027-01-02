@@ -10,7 +10,7 @@ from unittest.mock import patch
 from test_documents import setUpModule, pdf
 from ui_helpers import drop, wait, ROOT
 import pypdfium2 as reader
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QColor, QFont, QImage, QPainter, QPdfWriter
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QFileDialog
@@ -90,7 +90,7 @@ class BatchViewTests(unittest.TestCase):
             self.assertEqual(canvas.verticalScrollBar().maximum(), 0, name)
             self.assertLessEqual(self.w.width(), width)
             if os.getenv("DOCAMI_BATCH_SCREENSHOTS"):
-                folder = ROOT/"output"/"qa-batch"/f"{theme}-{width}"
+                folder = ROOT/"output"/"qa-ux2-batch"/f"{theme}-{width}"
                 folder.mkdir(parents=True, exist_ok=True)
                 self.assertTrue((widget or self.w).grab().save(str(folder/(name+".png"))))
 
@@ -101,14 +101,13 @@ class BatchViewTests(unittest.TestCase):
                 self.w.resize(width, height)
                 self.w.home.click()
                 capture("home")
-                for kind in ("batch", "merge", "split"):
+                for kind in ("batch", "split"):
                     p = self.batch() if kind == "batch" else self.editor()
-                    if kind != "batch":
-                        (p.split if kind == "split" else p.merge).click()
                     capture(kind+"-empty")
                     drop(p.drop, examples if p.pdf else [*self.files, examples[0]])
                     wait(self.w)
                     if kind == "split":
+                        p.method.setCurrentIndex(1)
                         p.ranges.setText("1")
                     if kind == "batch":
                         drop(p.drop, [self.root/"Данные.csv"])
@@ -118,10 +117,9 @@ class BatchViewTests(unittest.TestCase):
                         color = viewport.pixelColor(int((row.right()-8)*viewport.devicePixelRatio()),
                                                     int(row.center().y()*viewport.devicePixelRatio()))
                         self.assertGreater(color.red(), color.green()+10, theme)
-                        p.inputs.selectRow(3)
-                        p.remove.click()
+                        p.inputs.cellWidget(3, 3).layout().itemAt(1).widget().click()
                         self.assertEqual(p.common.currentData(), "docx")
-                    if kind == "merge":
+                    if kind == "split":
                         p.pages.click()
                         wait(self.w)
                         capture("pdf-pages", p.preview)
@@ -165,7 +163,8 @@ class BatchViewTests(unittest.TestCase):
     def editor(self):
         self.w.pdf_link.click()
         self.assertEqual(self.w.pages.currentIndex(), 3)
-        return self.w.pdf_editor
+        self.w.pdf_editor.split.click()
+        return self.w.pdf_editor.parts
 
     def save(self, panel, folder):
         with patch.object(QFileDialog, "getExistingDirectory", return_value=str(folder)) as dialog:
@@ -218,12 +217,20 @@ class BatchViewTests(unittest.TestCase):
         photos = [self.root/"a.png", self.root/"b.png"]
         for path in photos:
             self.assertTrue(image.save(str(path)))
+        def choose():
+            dialog = QApplication.activeModalWidget()
+            next(b for b in dialog.buttons() if b.text() == "Собрать один PDF").click()
+        QTimer.singleShot(30, choose)
         drop(c.drop, photos)
-        self.assertTrue(c.order.isVisible())
-        c.action.click()
         wait(self.w)
-        self.assertEqual(c.page.count, 2)
-        c.preview.reject()
+        editor = self.w.pdf_editor.composer
+        self.assertTrue(editor.isVisible())
+        self.assertEqual([s.path for s,n in editor.refs], photos)
+        editor.start.click()
+        wait(self.w)
+        self.assertEqual(editor.result.pages, 2)
+        editor.preview.back.click()
+        self.w.convert_link.click()
         c.batch_mode.click()
         c.batch.clear.click()
         drop(c.batch.drop, photos)
@@ -233,42 +240,40 @@ class BatchViewTests(unittest.TestCase):
         self.assertEqual(c.batch.results.rowCount(), 2)
 
     def test_merge_move_keyboard_remove_and_preview(self):
-        p = self.editor()
-        with patch.object(QFileDialog, "getOpenFileNames", return_value=([str(self.a),str(self.b),str(self.b)], "")):
+        self.w.pdf_link.click()
+        p = self.w.pdf_editor.composer
+        with patch.object(QFileDialog, "getOpenFileNames", return_value=([str(self.a),str(self.b)], "")):
             p.browse.click()
         wait(self.w)
-        p.inputs.selectRow(2)
-        p.inputs.setFocus()
-        QApplication.processEvents()
-        QTest.keyClick(p.inputs, Qt.Key_Delete)
-        p.inputs.selectRow(1)
-        p.up.click()
-        self.assertEqual(p.paths, [self.b, self.a])
-        p.inputs.selectRow(1)
-        p.pages.click()
-        wait(self.w)
-        p.preview.page_list.setCurrentIndex(1)
-        wait(self.w)
-        self.assertEqual(p.preview.index, 1)
-        p.preview.back.click()
-        self.assertIn("500", p.hint.text())
-        self.assertIn("64", p.hint.text())
+        p.all.click()
+        p.insert.click()
+        p.tabs.setCurrentIndex(1)
+        p.insert.click()
+        p.insert.click()
+        QTest.keyClick(p.output, Qt.Key_Delete)
+        for _ in range(2):
+            QTest.keyClick(p.output, Qt.Key_Left, Qt.AltModifier)
+        self.assertEqual([s.path for s,n in p.refs], [self.b, self.a, self.a])
+        self.assertIn("500", p.status.text())
+        self.assertIn("64", p.status.text())
         self.assertTrue(self.w.active_work())
         p.start.click()
         wait(self.w)
         self.assertIn("подпис", p.warning.text())
-        self.assertEqual(p.results.rowCount(), 1)
-        p.open_preview.click()
-        wait(self.w)
-        p.preview.next.click()
+        p.preview.page_list.setCurrentIndex(1)
         wait(self.w)
         self.assertEqual(p.preview.index, 1)
-        p.preview.back.click()
-        self.save(p, self.dest)
-        saved, = self.dest.iterdir()
+        p.preview.next.click()
+        wait(self.w)
+        self.assertEqual(p.preview.index, 2)
+        saved = self.dest/"Результат.pdf"
+        with patch.object(QFileDialog, "getSaveFileName", return_value=(str(saved),"")):
+            p.preview.save.click()
+            wait(self.w)
         self.assertEqual([x.strip() for x in texts(saved)], ["Appendix 3", "Statement 1", "Statement 2"])
         self.w.settings_button.click()
-        self.assertEqual(self.w.pages.currentIndex(), 4)
+        self.assertEqual(self.w.pages.currentIndex(), 3)
+        self.assertTrue(self.w.settings_dialog.isVisible())
 
     def test_common_format_intersection_and_no_individual_controls(self):
         p = self.batch()
@@ -286,7 +291,9 @@ class BatchViewTests(unittest.TestCase):
         self.assertIn("data.csv", p.strip.icons[".docx"][0].toolTip())
         self.assertIn("Заявление.pdf", p.strip.icons[".pdf"][0].toolTip())
         p.inputs.selectRow(3)
-        p.remove.click()
+        p.inputs.setFocus()
+        QApplication.processEvents()
+        QTest.keyClick(p.inputs, Qt.Key_Delete)
         self.assertEqual(p.strip.active, {".docx"})
         self.assertNotIn("Нет общего", p.inputs.item(2, 2).text())
         p.common.setCurrentIndex(p.common.findData("docx"))
@@ -311,7 +318,9 @@ class BatchViewTests(unittest.TestCase):
         self.assertFalse(p.start.isEnabled())
         self.assertIn("Нет общего", p.inputs.item(2, 2).text())
         p.inputs.selectRow(2)
-        p.remove.click()
+        p.inputs.setFocus()
+        QApplication.processEvents()
+        QTest.keyClick(p.inputs, Qt.Key_Delete)
         self.assertEqual(p.strip.active, {".docx"})
         self.assertTrue(p.start.isEnabled())
         drop(p.drop, [self.root/"one.csv", self.root/"two.csv"])
@@ -334,18 +343,17 @@ class BatchViewTests(unittest.TestCase):
 
     def test_limit_feedback_before_run(self):
         p = self.editor()
-        with patch("docami.batch_view.page_count", return_value=251):
+        with patch("docami.pdf_operations.page_count", return_value=501):
             drop(p.drop, [self.a, self.b])
             wait(self.w)
         self.assertFalse(p.start.isEnabled())
         self.assertIn("500", p.status.text())
-        p.split.click()
+        p.method.setCurrentIndex(1)
         p.ranges.setText("1-251, 1-251")
         self.assertFalse(p.start.isEnabled())
         p.ranges.setText("1-2")
         self.assertTrue(p.start.isEnabled())
         p.clear.click()
-        p.merge.click()
         large = self.root/"large.pdf"
         with large.open("wb") as stream:
             stream.truncate(64*1024**2 + 1)
@@ -397,7 +405,7 @@ class BatchViewTests(unittest.TestCase):
 
     def test_split_ranges_and_preflight(self):
         p = self.editor()
-        p.split.click()
+        p.method.setCurrentIndex(1)
         broken = self.root/"Повреждён.pdf"
         broken.write_bytes(b"bad")
         drop(p.drop, [broken])
@@ -407,6 +415,7 @@ class BatchViewTests(unittest.TestCase):
         p.clear.click()
         drop(p.drop, [self.a, self.b])
         wait(self.w)
+        p.method.setCurrentIndex(1)
         p.ranges.setText("0-2")
         self.assertFalse(p.start.isEnabled())
         p.ranges.setText("1-2, 1")
@@ -460,7 +469,12 @@ class BatchViewTests(unittest.TestCase):
         self.assertIn("xml", p.inputs.item(0, 2).text())
         self.assertFalse(p.start.isEnabled())
         p.inputs.selectRow(0)
-        p.remove.click()
+        p.inputs.setFocus()
+        QApplication.processEvents()
+        QTest.keyClick(p.inputs, Qt.Key_Delete)
+        self.assertIsNone(p.common.currentData())
+        self.assertFalse(p.start.isEnabled())
+        p.common.setCurrentIndex(p.common.findData("pdf"))
         go = Event()
         started = Event()
         convert = conversion.convert

@@ -1,17 +1,21 @@
 """Импорт страниц PDF без растеризации. Результаты живут в рабочей папке вызывающего."""
 from contextlib import contextmanager, ExitStack
 from dataclasses import dataclass
+from itertools import groupby
 from pathlib import Path
 from tempfile import NamedTemporaryFile, TemporaryDirectory
 
 import pypdfium2 as pdf
 
 from . import NAME
-from .conversion import Result, copy_sources
+from .conversion import IMAGES, Result, copy_sources, images_to_pdf
+from .pdf_runtime import pdf_lock, serialized
 from .files import ReportError
 from .progress import report
 
 MAX_PAGES = 500
+MAX_BYTES = 64 * 1024**2
+MAX_PHOTOS = 150
 
 
 @dataclass
@@ -28,8 +32,9 @@ def pdf_inputs(paths, folder):
     if not paths or any(p.suffix.lower() != ".pdf" or not p.is_file() for p in paths):
         raise ReportError("Выберите существующие файлы PDF.")
     with TemporaryDirectory(dir=folder) as source, ExitStack() as stack:
-        books = []
         copies = copy_sources(paths, Path(source))
+        stack.enter_context(pdf_lock)
+        books = []
         for original, copy in zip(paths, copies, strict=True):
             if not copy.stat().st_size:
                 raise ReportError(f"{original.name} — пустой файл PDF.")
@@ -68,6 +73,7 @@ def _write(book, folder, label, expected, cleanup):
     return PdfResult(path, NAME, expected, label)
 
 
+@serialized
 def merge_pdf(paths, folder):
     """Порядок путей задаёт порядок блоков страниц."""
     if len(paths) < 2:
@@ -87,6 +93,7 @@ def merge_pdf(paths, folder):
         return result
 
 
+@serialized
 def split_pdf(path, folder, ranges=None):
     """Каждый диапазон (начало, конец) включителен. None означает по одной странице."""
     with ExitStack() as cleanup, pdf_inputs([path], folder) as (books, _):
@@ -117,3 +124,97 @@ def split_pdf(path, folder, ranges=None):
             report("Разделение PDF", done, total, "Страниц готово")
         cleanup.pop_all()
         return results
+
+
+@dataclass(frozen=True, eq=False)
+class Source:
+    """Уникальный экземпляр — идентификатор неизменной копии на время сеанса."""
+    path: Path
+    copy: Path
+    pages: int
+    size: int
+
+    @property
+    def photo(self):
+        return self.path.suffix.lower() in IMAGES
+
+
+def check_inputs(sizes, photos):
+    if photos > MAX_PHOTOS:
+        raise ReportError(f"В сборке допускается до {MAX_PHOTOS} фотографий.")
+    if sum(sizes) > MAX_BYTES:
+        raise ReportError("Общий размер исходников превышает 64 МиБ.")
+
+
+def prepare_sources(paths, folder, existing=(), cancel=None):
+    """Добавляем весь выбор или ни одного файла. Служебные PDF не входят в лимит входов."""
+    paths = list(map(Path, paths))
+    photos = sum(s.photo for s in existing) + sum(p.suffix.lower() in IMAGES for p in paths)
+    sizes = [s.size for s in existing]
+    check_inputs(sizes, photos)
+    sources = []
+    with ExitStack() as cleanup:
+        for i, path in enumerate(paths):
+            if cancel and cancel.is_set():
+                return None
+            try:
+                photo = path.suffix.lower() in IMAGES
+                if not photo and path.suffix.lower() != ".pdf":
+                    raise ReportError("Нужен PDF, JPG, JPEG или PNG.")
+                check_inputs([*sizes, path.stat().st_size], photos)
+                with NamedTemporaryFile(dir=folder, suffix=".pdf", delete=False) as stream:
+                    copy = Path(stream.name)
+                    cleanup.callback(copy.unlink, missing_ok=True)
+                    with path.open("rb") as src:
+                        size = 0
+                        while chunk := src.read(1024**2):
+                            size += len(chunk)
+                            check_inputs([*sizes, size], photos)
+                            stream.write(chunk)
+                if photo:
+                    with TemporaryDirectory(dir=folder) as tmp:
+                        image = copy.rename(Path(tmp)/("photo"+path.suffix.lower()))
+                        images_to_pdf([image], copy)
+                try:
+                    pages = page_count(copy, folder)
+                except ReportError as exc:
+                    raise ReportError(str(exc).removeprefix(copy.name+" — ")) from exc
+                if photo and pages != 1:
+                    raise ReportError("Не удалось создать страницу из фотографии.")
+                sources.append(Source(path, copy, pages, size))
+                sizes.append(size)
+            except (OSError, ReportError) as exc:
+                raise ReportError(f"{path.name} — {exc}") from exc
+            report("Подготовка источников", i+1, len(paths), "Файлов")
+        if cancel and cancel.is_set():
+            return None
+        cleanup.pop_all()
+    return sources
+
+
+@serialized
+def compose_pages(refs, folder, cancel=None):
+    """Собираем проверенные снимки, индексы с нуля. Повторы занимают отдельные страницы."""
+    refs = tuple(refs)
+    if not 1 <= len(refs) <= MAX_PAGES:
+        raise ReportError(f"Выберите от 1 до {MAX_PAGES} страниц.")
+    sources = {source for source, _ in refs}
+    check_inputs([s.size for s in sources], sum(s.photo for s in sources))
+    if any(type(n) is not int or not 0 <= n < source.pages for source, n in refs):
+        raise ReportError("Страница отсутствует в источнике.")
+    try:
+        with ExitStack() as cleanup, pdf.PdfDocument.new() as out:
+            for source, group in groupby(refs, key=lambda pair: pair[0]):
+                with pdf.PdfDocument(source.copy) as book:
+                    for _, n in group:
+                        if cancel and cancel.is_set():
+                            return None
+                        out.import_pages(book, [n])
+                        report("Сборка PDF", len(out), len(refs), "Страниц")
+            result = _write(out, folder, "сборка", len(refs), cleanup)
+            if cancel and cancel.is_set():
+                return None
+            cleanup.pop_all()
+            return result
+    except pdf.PdfiumError as exc:
+        raise ReportError("Не удалось перенести страницы. Проверьте источники PDF.") from exc

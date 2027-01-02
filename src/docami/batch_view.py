@@ -1,7 +1,7 @@
 """Пакетная конвертация и редактор PDF. Одна очередь на запуск, выбор выходов после просмотра."""
 from pathlib import Path
 import re
-from tempfile import TemporaryDirectory
+from tempfile import TemporaryDirectory, mkdtemp
 
 from PySide6.QtCore import Qt, QTimer, QSize
 from PySide6.QtGui import QColor, QImage, QPixmap, QIcon, QShortcut, QKeySequence
@@ -9,14 +9,15 @@ from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QFileDialog, QHeade
                                QMessageBox, QSizePolicy, QTableWidget, QTableWidgetItem, QWidget)
 
 from .batch import Batch, blocking_rows, shared_formats
-from .conversion import FORMATS, Result, copy_sources, formats
-from .document_menu import FormatStrip, file_icon
+from .conversion import FORMATS, IMAGES, Result, formats
+from .document_menu import FormatStrip, file_action, file_icon
 from .files import ReportError
 from .loading import Meter, Skeleton
-from .pdf_operations import MAX_PAGES, PdfResult, page_count
+from .pdf_operations import MAX_PAGES, PdfResult, Source, prepare_sources
+from .page_strip import PageViewer, Renderer
 from .progress import report, size_text
 from .result_preview import PreviewDialog, read_page
-from .widgets import Drop, box, button, label, row
+from .widgets import Drop, box, button, icon, label, row
 
 TITLES = {"pdf": "PDF", "docx": "Word (DOCX)", "editable": "Word · текст", "txt": "TXT",
           "csv": "CSV", "xlsx": "Excel", "png": "PNG", "jpg": "JPEG"}
@@ -82,66 +83,85 @@ class BatchPanel(QWidget):
         self.host = window
         self.pdf = pdf
         self.paths = []
+        self.had_inputs = False
         self.metadata = []
         self.queue = self.preview = None
         self.outputs = []
         self.timer = QTimer(self, interval=100)
         self.timer.timeout.connect(self.poll)
         layout = box(self, gap=9)
-        self.edit = QWidget()
+        self.edit = Drop()
+        self.edit.setObjectName("workspace")
+        self.edit.files.connect(self.add)
         layout.addWidget(self.edit, 1)
-        body = box(self.edit, gap=9)
-        if pdf:
-            top = row(body)
-            label(top, "Редактор PDF", "title")
-            top.addStretch()
-            self.merge = button(top, "Объединить", lambda: self.mode(False), "tab")
-            self.split = button(top, "Разделить", lambda: self.mode(True), "tab")
-            self.merge.setChecked(True)
-        self.hint = label(body, "", "sub", True)
+        columns = box(self.edit, True, gap=10)
+        body = box(gap=8)
+        columns.addLayout(body, 3)
         self.drop = Drop()
         self.drop.files.connect(self.add)
+        self.drop.setFixedHeight(66)
         self.drop.setAccessibleName("Добавление PDF" if pdf else "Добавление файлов в очередь")
         body.addWidget(self.drop)
-        line = box(self.drop, horizontal=True, pad=10, gap=12)
-        names = {".pdf": "PDF"} if pdf else {k: k[1:].upper() for k in FORMATS if k not in (".jpg", ".doc")}
-        self.strip = FormatStrip(names, captions=False)
-        self.strip.setFixedWidth(54 if pdf else 245)
-        line.addWidget(self.strip)
-        self.prompt = label(line, "", "strong", True, 1)
-        self.browse = button(line, "Добавить файлы", self.select, "browseFile", "folder")
-        tools = row(body, 6)
-        self.up = button(tools, "↑", lambda: self.move(-1))
-        self.down = button(tools, "↓", lambda: self.move(1))
-        for item, caption in ((self.up, "Переместить выше"), (self.down, "Переместить ниже")):
-            item.setAccessibleName(caption)
-            item.setToolTip(caption)
-        self.remove = button(tools, "Убрать", self.remove_row)
+        line = box(self.drop, horizontal=True, pad=12, gap=10)
+        label(line, "").setPixmap(icon("folder", "#768ba2").pixmap(24, 24))
+        label(line, "Перетащите PDF сюда" if pdf else "Перетащите файлы сюда", "strong", weight=1)
+        self.browse = button(line, "Добавить PDF" if pdf else "Добавить файлы", self.select, "", "plus")
+        tools = row(body, 8)
+        if pdf:
+            label(tools, "Исходные файлы", "strong", weight=1)
         self.clear = button(tools, "Очистить", self.reset, "clearComparison")
         if pdf:
-            self.pages = button(tools, "Страницы", self.show_input)
-        tools.addStretch()
-        if pdf:
-            self.range_label = label(tools, "Страницы каждого PDF", "sub")
-            self.ranges = QLineEdit()
-            self.ranges.setAccessibleName("Диапазоны страниц каждого PDF")
-            self.ranges.setPlaceholderText("По одной странице")
-            self.ranges.setMaxLength(4096)
-            self.ranges.setFixedWidth(210)
-            tools.addWidget(self.ranges)
-            self.ranges.textChanged.connect(self.validate)
+            self.pages = button(tools, "Открыть крупно", self.show_input, "link")
         else:
-            label(tools, "Общий формат", "sub")
+            tools.addStretch()
+            names = {k: k[1:].upper() for k in FORMATS if k not in (".jpg", ".doc")}
+            self.strip = FormatStrip(names, captions=False)
+            self.strip.setFixedWidth(258)
+            tools.addWidget(self.strip)
+            tools.addStretch()
+            label(tools, "Общий формат", "strong")
             self.common = QComboBox()
             self.common.setAccessibleName("Формат для всех файлов")
-            self.common.setMinimumWidth(178)
+            self.common.setMinimumWidth(204)
+            self.common.currentIndexChanged.connect(self.validate)
             tools.addWidget(self.common)
-        self.inputs = table(["Исходный файл", "Страниц" if pdf else "Доступные форматы", "Состояние"])
+        self.inputs = table(["Исходный файл", "Страниц" if pdf else "Доступные форматы", "Состояние", ""])
+        header = self.inputs.horizontalHeader()
+        header.setSectionResizeMode(3, QHeaderView.Fixed)
+        self.inputs.setColumnWidth(3, 82)
+        if pdf:
+            header.setSectionResizeMode(1, QHeaderView.Fixed)
+            self.inputs.setColumnWidth(1, 84)
+        self.inputs.setIconSize(QSize(26, 26))
         self.inputs.currentCellChanged.connect(self.update_selection)
         self.delete = QShortcut(QKeySequence.Delete, self.inputs)
         self.delete.setContext(Qt.WidgetWithChildrenShortcut)
         self.delete.activated.connect(self.remove_row)
         body.addWidget(self.inputs, 1)
+        if pdf:
+            self.session = TemporaryDirectory(dir=window.workspace)
+            self.renderer = Renderer(self)
+            self.viewer = PageViewer(self.renderer, self.navigate)
+            columns.addWidget(self.viewer, 2)
+            label(body, "Разделить каждый PDF", "strong")
+            options = row(body)
+            self.method = QComboBox()
+            self.method.setAccessibleName("Способ разделения")
+            self.method.addItems(["По одной странице", "По диапазонам"])
+            self.method.currentIndexChanged.connect(self.validate)
+            options.addWidget(self.method)
+            self.ranges = QLineEdit()
+            self.ranges.setAccessibleName("Диапазоны страниц каждого PDF")
+            self.ranges.setPlaceholderText("Например, 1–3, 5")
+            self.ranges.setMaxLength(4096)
+            options.addWidget(self.ranges, 1)
+            self.ranges.textChanged.connect(self.validate)
+            self.hint = label(body, f"До 64 МиБ и {MAX_PAGES} выходных страниц на исходник. "
+                                    "Каждый диапазон станет отдельным PDF.", "sub", True)
+        else:
+            aside = row(body)
+            self.hint = label(aside, "", "sub", True, 1)
+            self.assemble = button(aside, "Собрать один PDF", lambda: self.host.conversion.open_editor(), "", "doc")
         self.skeleton = Skeleton()
         self.skeleton.setFixedHeight(12)
         body.addWidget(self.skeleton)
@@ -177,24 +197,8 @@ class BatchPanel(QWidget):
         self.start = button(foot, "Конвертировать", self.run, "primary")
         self.again.hide()
         self.save.hide()
-        if not pdf:
-            self.rebuild()
-        self.mode(False)
-
-    def mode(self, split):
-        if self.pdf:
-            self.split.setChecked(split)
-            self.merge.setChecked(not split)
-            self.ranges.setVisible(split)
-            self.range_label.setVisible(split)
-            self.start.setText("Разделить" if split else "Объединить")
-            self.hint.setText((f"До 64 МиБ на файл и {MAX_PAGES} выходных страниц на исходник. "
-                               "Оставьте поле пустым или задайте части через запятую, например 1–3, 5."
-                               if split else f"Файлы объединяются сверху вниз. Всего до 64 МиБ и {MAX_PAGES} страниц."))
-        else:
-            self.hint.setText("Один формат для всех файлов. У каждого будет свой результат. "
-                              "Индивидуальные настройки доступны в режиме «Один файл».")
-        self.validate()
+        self.start.setText("Предпросмотр" if pdf else "Конвертировать")
+        self.rebuild()
 
     def select(self):
         patterns = "*.pdf" if self.pdf else " ".join("*"+ext for ext in FORMATS)
@@ -202,73 +206,101 @@ class BatchPanel(QWidget):
         if paths:
             self.add(list(map(Path, paths)))
 
-    def add(self, paths):
+    def replace_row(self, i):
+        patterns = "*.pdf" if self.pdf else " ".join("*"+ext for ext in FORMATS)
+        name, _ = QFileDialog.getOpenFileName(self.host, "Заменить файл", str(self.paths[i].parent),
+                                               f"Файлы ({patterns})")
+        if name:
+            self.add([Path(name)], replace=i)
+
+    def add(self, paths, replace=None):
         if self.host.job:
             return
         if self.queue:
             return self.host.error("Сначала вернитесь к исходным файлам в пакетной обработке.")
-        self.paths.extend(paths)
-        self.rebuild()
-        if self.pdf:
-            self.start.setEnabled(False)
-            self.skeleton.show()
-            state = self.loading.begin("Проверка страниц PDF…")
+        if not self.pdf:
+            if replace is None:
+                self.paths.extend(paths)
+            else:
+                self.paths[replace] = paths[0]
+            self.rebuild(replace or 0)
+            return
+        self.start.setEnabled(False)
+        self.skeleton.show()
+        state = self.loading.begin("Проверка страниц PDF…")
+        folder = Path(self.session.name)
 
-            def inspect():
-                data = []
-                for i, path in enumerate(paths, 1):
-                    try:
-                        data.append((page_count(path, self.host.workspace), path.stat().st_size, ""))
-                    except (ReportError, OSError) as exc:
-                        data.append((0, 0, str(exc)))
-                    report("Проверка страниц PDF", i, len(paths), "Файлов")
-                return data
+        def inspect():
+            data = []
+            for i, path in enumerate(paths, 1):
+                try:
+                    if path.suffix.lower() != ".pdf":
+                        raise ReportError("Для разделения нужен PDF.")
+                    sub = Path(mkdtemp(dir=folder))
+                    source, = prepare_sources([path], sub)
+                    copy = source.copy.rename(sub/path.name)
+                    data.append((Source(path, copy, source.pages, source.size), ""))
+                except (ReportError, OSError) as exc:
+                    data.append((None, str(exc)))
+                report("Проверка страниц PDF", i, len(paths), "Файлов")
+            return data
 
-            def ready(data):
+        def ready(data):
+            if replace is None:
+                self.paths.extend(paths)
                 self.metadata.extend(data)
-                self.rebuild()
+            elif data[0][1]:
+                return self.host.error(data[0][1])
+            else:
+                self.release(self.metadata[replace][0])
+                self.paths[replace] = paths[0]
+                self.metadata[replace] = data[0]
+            self.rebuild(replace or 0)
 
-            def finish(failed):
-                if failed:
-                    del self.paths[len(self.metadata):]
-                self.finish(failed)
-
-            self.host.run(inspect, ready, finish, state)
+        self.host.run(inspect, ready, self.finish, state)
 
     def reset(self):
         self.paths.clear()
-        self.metadata.clear()
         if self.pdf:
+            self.metadata.clear()
+            self.viewer.show_page(None)
+            self.renderer.reset(self.session.cleanup)
+            self.session = TemporaryDirectory(dir=self.host.workspace)
+            self.method.setCurrentIndex(0)
             self.ranges.clear()
         self.rebuild()
 
-    def remove_row(self):
-        i = self.inputs.currentRow()
+    def release(self, source):
+        if source:
+            self.viewer.show_page(None)
+            self.renderer.reset(lambda: source.copy.unlink(missing_ok=True))
+
+    def remove_row(self, index=None):
+        i = self.inputs.currentRow() if index is None else index
         if i >= 0:
             self.paths.pop(i)
             if self.pdf:
-                self.metadata.pop(i)
+                self.release(self.metadata.pop(i)[0])
             self.rebuild(min(i, len(self.paths)-1))
-
-    def move(self, delta):
-        i = self.inputs.currentRow()
-        j = i + delta
-        if i >= 0 and 0 <= j < len(self.paths):
-            self.paths.insert(j, self.paths.pop(i))
-            if self.pdf:
-                self.metadata.insert(j, self.metadata.pop(i))
-            self.rebuild(j)
 
     def update_formats(self):
         common = shared_formats(self.paths)
         previous = self.common.currentData()
+        reset = self.had_inputs
+        self.had_inputs = bool(self.paths)
+        self.common.blockSignals(True)
         self.common.clear()
+        self.common.setPlaceholderText("Выберите формат")
         for kind in common:
             self.common.addItem(TITLES[kind], kind)
         if previous in common:
             self.common.setCurrentIndex(self.common.findData(previous))
+        elif len(common) == 1 or not reset:
+            self.common.setCurrentIndex(0)
         if not common:
             self.common.addItem("Нет общего формата" if self.paths else "Добавьте файлы")
+            self.common.setCurrentIndex(0)
+        self.common.blockSignals(False)
         self.common.setEnabled(bool(common))
         reasons = {}
         for ext in self.strip.icons:
@@ -293,10 +325,17 @@ class BatchPanel(QWidget):
             ext = path.suffix.lower()
             if ext in FORMATS:
                 item.setIcon(QIcon(file_icon(ext, 24)))
+            actions = QWidget()
+            line = box(actions, True, 2, 2)
+            dark = self.host.property("dark")
+            for key, text, callback in (("edit", "Заменить", self.replace_row), ("close", "Убрать", self.remove_row)):
+                action = file_action(line, key, f"{text} файл {path.name}", lambda n=i, fn=callback: fn(n))
+                action.setIcon(icon(key, "#95bfff" if dark else "#175da6", 18))
+            self.inputs.setCellWidget(i, 3, actions)
             if self.pdf:
-                pages, size, error = self.metadata[i] if i < len(self.metadata) else (0, 0, "Проверка…")
-                cell(self.inputs, i, 1, str(pages) if pages else "—")
-                cell(self.inputs, i, 2, error or size_text(size))
+                source, error = self.metadata[i]
+                cell(self.inputs, i, 1, str(source.pages) if source else "—")
+                cell(self.inputs, i, 2, error or size_text(source.size))
             else:
                 kinds = formats([path])
                 labels = dict.fromkeys(EXTENSIONS.get(k, "."+k)[1:].upper() for k in kinds)
@@ -314,19 +353,23 @@ class BatchPanel(QWidget):
                         self.inputs.item(i, j).setBackground(QColor(220, 82, 50, 42))
         self.inputs.blockSignals(False)
         if self.paths:
-            self.inputs.selectRow(current)
+            self.inputs.setCurrentCell(current, 0)
         self.validate()
 
     def update_selection(self):
-        i = self.inputs.currentRow()
-        self.up.setEnabled(i > 0)
-        self.down.setEnabled(0 <= i < len(self.paths)-1)
-        self.remove.setEnabled(i >= 0)
         self.clear.setEnabled(bool(self.paths))
         if self.pdf:
-            self.pages.setEnabled(0 <= i < len(self.metadata) and not self.metadata[i][2])
-        self.prompt.setText("Перетащите PDF сюда" if self.pdf else
-                            "Общие форматы результата" if self.paths else "Перетащите файлы сюда")
+            i = self.inputs.currentRow()
+            source = self.metadata[i][0] if 0 <= i < len(self.metadata) else None
+            self.pages.setEnabled(bool(source))
+            if not source:
+                self.viewer.show_page(None)
+            elif not self.viewer.key or self.viewer.key[0] is not source:
+                self.viewer.show_page((source, 0), 0, source.pages)
+
+    def navigate(self, delta):
+        source, n = self.viewer.key
+        self.viewer.show_page((source, n+delta), n+delta, source.pages)
 
     def validate(self):
         self.update_selection()
@@ -334,51 +377,60 @@ class BatchPanel(QWidget):
         message = f"Файлов — {count}"
         valid = count > 0
         if self.pdf:
-            split = self.split.isChecked()
-            pages = sum(x[0] for x in self.metadata)
-            total = sum(x[1] for x in self.metadata)
+            custom = bool(self.method.currentIndex())
+            self.ranges.setEnabled(custom)
             try:
-                if len(self.metadata) < count:
-                    raise ReportError("Проверяем файлы…")
-                if any(x[2] for x in self.metadata):
-                    raise ReportError("Уберите файлы с ошибками и повторите выбор.")
-                if not split and count < 2:
-                    raise ReportError("Добавьте не менее двух PDF.")
-                if not split and (pages > MAX_PAGES or total > 64*1024**2):
-                    raise ReportError(f"Превышен предел объединения — {MAX_PAGES} страниц или 64 МиБ.")
-                if split:
-                    ranges = parse_ranges(self.ranges.text())
-                    for i, (n, _, _) in enumerate(self.metadata):
-                        if ranges and any(last > n for _, last in ranges):
-                            raise ReportError(f"В файле № {i+1} всего {n} стр. Уточните диапазоны.")
-                        if (sum(b-a+1 for a,b in ranges) if ranges else n) > MAX_PAGES:
-                            raise ReportError(f"Выберите до {MAX_PAGES} страниц на файл.")
-                message += f"   ·   Страниц — {pages}   ·   {size_text(total)}"
+                if any(error for _, error in self.metadata):
+                    raise ReportError("Замените или уберите файлы с ошибками.")
+                ranges = parse_ranges(self.ranges.text()) if custom else None
+                if custom and not ranges:
+                    raise ReportError("Укажите диапазоны страниц.")
+                for i, (source, _) in enumerate(self.metadata):
+                    if ranges and any(last > source.pages for _, last in ranges):
+                        raise ReportError(f"В файле № {i+1} всего {source.pages} стр. Уточните диапазоны.")
+                    if (sum(b-a+1 for a,b in ranges) if ranges else source.pages) > MAX_PAGES:
+                        raise ReportError(f"Выберите до {MAX_PAGES} страниц на файл.")
+                pages = sum(s.pages for s, _ in self.metadata)
+                message += f"   ·   Страниц — {pages}   ·   Результатов — {count*len(ranges) if ranges else pages}"
             except ReportError as exc:
                 message = str(exc)
                 valid = False
-        elif not count:
-            message = "Добавьте документы или изображения."
         else:
-            valid = bool(self.common.currentData())
-            if not valid:
-                message = "Нет общего формата. Уберите несовместимые файлы или разделите пакет."
+            kind = self.common.currentData()
+            valid = bool(kind)
+            self.strip.mark(EXTENSIONS.get(kind, "."+kind) if kind else None)
+            tip = "Один формат для всех файлов. У каждого будет свой результат."
+            if not count:
+                message = "Добавьте документы или изображения."
+            elif not self.common.itemData(0):
+                message = "Нет общего формата. Замените или уберите несовместимые файлы."
+                names = [self.paths[i].name for i in sorted(blocking_rows(self.paths))]
+                tip = "Проверьте совместимость — " + ", ".join(names[:3])
+                if len(names) > 3:
+                    tip += f" и ещё {len(names)-3}"
+            elif not valid:
+                message = "Выберите общий формат заново."
+            else:
+                message += f"   ·   Отдельных результатов — {count}   ·   {TITLES[kind]}"
+                if all(p.suffix.lower() in IMAGES for p in self.paths):
+                    tip = "Нужен один документ из фотографий? В редакторе можно изменить порядок и добавить страницы PDF."
+            self.hint.setToolTip(tip)
+            self.hint.setText(tip if len(tip) <= 135 else tip[:132]+"…")
         self.start.setEnabled(valid)
         self.status.setText(message)
+
+    def modes(self):
+        return self.host.pdf_editor.modes if self.pdf else self.host.conversion.modes
 
     def run(self):
         self.queue = Batch(self.host.workspace)
         if self.pdf:
-            if self.merge.isChecked():
-                self.queue.add_merge(self.paths)
-            else:
-                self.queue.add_split(self.paths, parse_ranges(self.ranges.text()))
+            ranges = parse_ranges(self.ranges.text()) if self.method.currentIndex() else None
+            self.queue.add_split([s.copy for s, _ in self.metadata], ranges)
         else:
             self.queue.add(self.paths, self.common.currentData())
         self.edit.setEnabled(False)
-        if not self.pdf:
-            self.host.conversion.single_mode.setEnabled(False)
-            self.host.conversion.batch_mode.setEnabled(False)
+        self.modes().setEnabled(False)
         self.start.hide()
         self.cancel.setEnabled(True)
         self.cancel.setVisible(len(self.queue.jobs) > 1)
@@ -394,7 +446,7 @@ class BatchPanel(QWidget):
         if self.cancel.isEnabled() or not self.timer.isActive():
             self.status.setText(f"Обработано — {self.queue.completed} из {len(jobs)}")
         for i in range(len(self.paths)):
-            job = jobs[0] if self.pdf and self.merge.isChecked() else jobs[i]
+            job = jobs[i]
             text = job.error or STATUS[job.status]
             if job.status == "running" and job.progress:
                 self.loading.state = job.progress
@@ -413,9 +465,9 @@ class BatchPanel(QWidget):
         self.loading.hide()
         self.cancel.hide()
         self.edit.setEnabled(True)
-        if not self.pdf:
-            self.host.conversion.single_mode.setEnabled(True)
-            self.host.conversion.batch_mode.setEnabled(True)
+        self.modes().setEnabled(True)
+        if self.pdf and not self.queue:
+            self.validate()
         if failed and not self.edit.isHidden():
             self.back()
 
@@ -444,9 +496,10 @@ class BatchPanel(QWidget):
         self.save.show()
         self.results.blockSignals(True)
         self.results.setRowCount(len(samples))
+        originals = {job.paths[0]: path for job, path in zip(self.queue.jobs, self.paths)}
         for i, ((job, out), data) in enumerate(zip(self.outputs, samples)):
             name = out.stem + out.result.path.suffix if out else job.paths[0].name
-            cell(self.results, i, 1, name, str(job.paths[0]))
+            cell(self.results, i, 1, name, str(originals[job.paths[0]]))
             chosen = cell(self.results, i, 0, "")
             if data:
                 chosen.setCheckState(Qt.Checked)
@@ -499,26 +552,15 @@ class BatchPanel(QWidget):
 
     def show_input(self):
         path = self.paths[self.inputs.currentRow()]
-        temp = TemporaryDirectory(dir=self.host.workspace)
+        source, index = self.viewer.key
 
-        def prepare():
-            copy, = copy_sources([path], Path(temp.name))
-            page_count(copy, self.host.workspace)
-            return Result(copy, "PDF"), read_page(copy)
-
-        def show(data):
-            output, page = data
-            dialog = self.preview = PreviewDialog(self.host, output, path, page, None)
-            dialog.finished.connect(lambda: temp.cleanup())
+        def show(page):
+            dialog = self.preview = PreviewDialog(self.host, Result(source.copy, "PDF"), path, page, None, index=index)
             dialog.finished.connect(dialog.deleteLater)
             dialog.open()
 
-        def finish(failed):
-            if failed:
-                temp.cleanup()
-            self.finish(failed)
-
-        self.host.run(prepare, show, finish, self.loading.begin("Открываем страницы…"))
+        self.host.run(lambda: read_page(source.copy, index), show, self.finish,
+                      self.loading.begin("Открываем страницы…"))
 
     def open(self):
         i = self.results.currentRow()

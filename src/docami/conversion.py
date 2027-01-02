@@ -13,6 +13,7 @@ from PySide6.QtCore import Qt, QSizeF
 from PySide6.QtGui import QImage, QImageReader, QPageLayout, QPainter, QPdfWriter, QTextDocument
 
 from . import ROOT, NAME, office
+from .pdf_runtime import pdf_lock, serialized
 from .convert_text import csv_to_excel, export_sheet, sheet_names, sheets, text_from_word, text_to_word
 from .document_diff import read_document
 from .files import ReportError
@@ -46,11 +47,14 @@ def formats(paths):
 
 def load_image(path):
     reader = QImageReader(str(path))
-    reader.setAutoTransform(True)
-    size = reader.size()
-    if not size.isValid() or size.width()*size.height() > 40000000:
-        raise ReportError("Проверьте изображение. Допустимо до 40 мегапикселей.")
-    image = reader.read()
+    try:
+        reader.setAutoTransform(True)
+        size = reader.size()
+        if not size.isValid() or size.width()*size.height() > 40000000:
+            raise ReportError("Проверьте изображение. Допустимо до 40 мегапикселей.")
+        image = reader.read()
+    finally:
+        del reader
     if image.isNull():
         raise ReportError("Не удалось прочитать изображение.")
     return image
@@ -119,6 +123,7 @@ def simple_pdf(path, target, sheet, orientation, fit):
     doc.print_(writer)
 
 
+@serialized
 def pdf_text(path):
     import pypdfium2 as pdf
     lines = []
@@ -202,7 +207,7 @@ def export_pdf(source, copies, target, sheet, orientation, fit):
         images_to_pdf(copies, target)
     else:
         simple_pdf(source, target, None, 0, False)
-    with pdf.PdfDocument(target) as book:
+    with pdf_lock, pdf.PdfDocument(target) as book:
         if not len(book):
             raise ReportError("Не удалось сформировать PDF.")
     return Result(target, engine or NAME)

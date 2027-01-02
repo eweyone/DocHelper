@@ -168,7 +168,7 @@ class Documents(unittest.TestCase):
         window.resize(900,590)
         window.show()
         app.processEvents()
-        self.assertEqual(window.pages.count(), 5)
+        self.assertEqual(window.pages.count(), 4)
         window.compare_link.click()
         app.processEvents()
         self.assertTrue(window.compare_link.isChecked())
@@ -205,11 +205,11 @@ class Documents(unittest.TestCase):
                     self.assert_formats(other, compatible)
                     self.assertTrue(page.reset.isEnabled())
                     self.assertFalse(page.start.isEnabled())
-                    self.assertEqual(zone.status.text(), "Файл добавлен")
-                    self.assertEqual(zone.browse.text(), "Заменить файл")
-                    self.assertTrue(zone.remove.isVisible())
-                    self.assertFalse(other.remove.isVisible())
-                    QTest.mouseClick(zone.remove, Qt.LeftButton)
+                    self.assertEqual(zone.slot.name.full_name, path.name)
+                    self.assertIn("Заменить файл", zone.slot.replace.toolTip())
+                    self.assertTrue(zone.slot.remove.isVisible())
+                    self.assertFalse(other.slot.remove.isVisible())
+                    QTest.mouseClick(zone.slot.remove, Qt.LeftButton)
                     self.assertEqual(page.paths, [None, None])
                     self.assertFalse(page.reset.isEnabled())
                     self.assert_formats(zone, options)
@@ -225,18 +225,18 @@ class Documents(unittest.TestCase):
         c = self.root/"Лист.xlsx"
         c.touch()
         with patch.object(QFileDialog, "getOpenFileName", return_value=(str(a), "")) as dialog:
-            left.browse.click()
+            left.slot.browse.click()
             self.assertIn("*.docx *.pdf *.xlsx *.txt *.xml", dialog.call_args.args[3])
             self.assertEqual(right.status.text(), "Подойдут Word или PDF")
             dialog.return_value = str(b), ""
-            right.browse.click()
+            right.slot.browse.click()
             self.assertEqual(dialog.call_args.args[3], "Документы (*.docx *.pdf *.doc)")
             self.assertTrue(page.start.isEnabled())
             dialog.return_value = "", ""
-            left.browse.click()
+            left.slot.replace.click()
             self.assertEqual(page.paths, [a,b])
             dialog.return_value = str(b), ""
-            left.browse.click()
+            left.slot.replace.click()
             self.assertEqual(page.paths, [b,b])
             self.assert_formats(left, {".pdf"})
         for paths in ([c], [a,c], [a,b,c], [self.root/"нет.txt"]):

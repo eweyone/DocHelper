@@ -4,6 +4,8 @@ from PySide6.QtCore import Qt, QRectF
 from PySide6.QtGui import QColor, QFont, QPainter, QPainterPath, QPixmap
 from PySide6.QtWidgets import QButtonGroup, QLabel, QPushButton, QSizePolicy, QWidget
 
+from PySide6.QtGui import QKeySequence, QShortcut
+from .progress import size_text
 from docami.widgets import Drop, box, button, icon, label, row
 
 FORMATS = {".docx": "Word", ".pdf": "PDF", ".xlsx": "Excel", ".txt": "TXT", ".xml": "XML"}
@@ -124,6 +126,14 @@ class FormatStrip(QWidget):
         self.reasons = reasons or {}
         self.refresh()
 
+    def mark(self, current):
+        for ext, (art, _) in self.icons.items():
+            if bool(art.property("chosen")) != (ext == current):
+                art.setProperty("chosen", ext == current)
+                art.style().unpolish(art)
+                art.style().polish(art)
+                art.update()
+
     def resizeEvent(self, event):
         super().resizeEvent(event)
         self.refresh()
@@ -170,92 +180,109 @@ class FileName(QLabel):
         self.fit_text()
 
 
+def file_action(layout, image, title, action):
+    control = button(layout, "", action, "fileAction", image)
+    control.setFixedSize(34, 34)
+    control.setToolTip(title)
+    control.setAccessibleName(title)
+    for key in (Qt.Key_Return, Qt.Key_Enter):
+        shortcut = QShortcut(QKeySequence(key), control)
+        shortcut.setContext(Qt.WidgetShortcut)
+        shortcut.activated.connect(control.click)
+    return control
+
+
+class FileRow(Drop):
+    def __init__(self, title, browse, remove):
+        super().__init__()
+        self.setAccessibleName(title)
+        self.setFixedHeight(68)
+        line = box(self, True, 10, 7)
+        self.art = label(line, "")
+        details = box(gap=1)
+        line.addLayout(details, 1)
+        self.name = FileName(details, "strong")
+        self.info = FileName(details, "sub")
+        self.browse = button(line, "Выбрать файл", browse, "browseFile")
+        self.browse.setAccessibleName("Выбрать файл. " + title)
+        self.replace = file_action(line, "edit", "Заменить файл. " + title, browse)
+        self.remove = file_action(line, "close", "Убрать файл. " + title, remove)
+
+    def display(self, path):
+        self.setProperty("attached", bool(path))
+        self.highlight(False)
+        self.name.set_name(path)
+        self.browse.setVisible(not path)
+        self.remove.setVisible(bool(path))
+        self.replace.setVisible(bool(path))
+        self.info.setVisible(bool(path))
+        if path:
+            ext = path.suffix.lower()
+            self.art.setPixmap(file_icon(ext, 35))
+            try:
+                size = size_text(path.stat().st_size)
+            except OSError:
+                size = "Размер неизвестен"
+            self.info.set_value(f"{ext[1:].upper()}   ·   {size}")
+            self.info.setToolTip(str(path))
+        else:
+            self.art.setPixmap(icon("folder", "#768ba2").pixmap(24, 24))
+
+
 class DocumentDrop(Drop):
     def __init__(self, side, page):
         super().__init__()
+        self.setObjectName("workspace")
         title = ("Исходный документ", "Новая версия")[side]
         self.setAccessibleName(title)
         self.files.connect(lambda paths: page.pick(side, paths))
-        self.body = box(self, gap=0)
-        header = row(self.body, 4)
+        self.body = box(self, gap=6)
+        self.header = QWidget()
+        self.body.addWidget(self.header)
+        header = box(self.header, True, gap=4)
         status_text = ("Было", "Стало")[side]
-        self.tag = tag = label(header, status_text, ("beforeTag", "afterTag")[side])
-        tag.setAlignment(Qt.AlignCenter)
-        tag.setFixedSize(60, 26)
-        self.heading = label(header, title, "dropHeading", weight=1)
         self.small = label(header, "")
         caption = box(gap=1)
         header.addLayout(caption, 1)
-        self.role = label(caption, status_text, "sub")
+        label(caption, status_text, "sub")
         self.summary = FileName(caption, "strong")
         self.compact_strip = FormatStrip(FORMATS, captions=False)
-        self.compact_strip.setFixedWidth(120)
-        self.compact_strip.setFixedHeight(28)
+        self.compact_strip.setFixedSize(120, 28)
         for art, _ in self.compact_strip.icons.values():
             art.setFixedHeight(28)
         header.addWidget(self.compact_strip)
-        self.replace = button(header, "", lambda: page.browse(side), "link", "folder")
-        self.replace.setAccessibleName("Заменить файл. " + title)
-        self.replace.setToolTip("Заменить файл")
-        self.remove = button(header, "×", lambda: page.remove(side), "removeFile")
-        self.remove.setToolTip("Убрать файл из сравнения")
-        self.remove.setAccessibleName("Убрать файл из сравнения. " + title)
-
+        browse = lambda: page.browse(side)
+        remove = lambda: page.remove(side)
+        file_action(header, "edit", "Заменить файл. " + title, browse)
+        self.remove = file_action(header, "close", "Убрать из сравнения. " + title, remove)
         self.prompt = QWidget()
         self.body.addWidget(self.prompt, 1)
-        layout = box(self.prompt, gap=0)
-        layout.addStretch(3)
-        self.strip = FormatStrip(FORMATS)
+        layout = box(self.prompt, gap=12)
+        label(layout, status_text, "strong")
+        self.slot = FileRow(title, browse, remove)
+        self.slot.setFixedHeight(82)
+        self.slot.files.connect(self.files.emit)
+        layout.addWidget(self.slot)
+        self.strip = FormatStrip(FORMATS, captions=False)
+        self.strip.setFixedWidth(260)
         self.icons = self.strip.icons
-        formats = row(layout, 0)
-        formats.addStretch()
-        formats.addWidget(self.strip, 100)
-        formats.addStretch()
-
-        layout.addStretch(2)
-        self.name = FileName(layout, "dropName")
-        self.name.setAlignment(Qt.AlignCenter)
-        self.name.setFixedHeight(34)
-        layout.addSpacing(5)
-        status = row(layout, 7)
-        status.addStretch()
-        self.check = label(status, "")
-        self.check.setPixmap(icon("check", "#117651", 18).pixmap(18,18))
-        self.status = label(status, "", "dropStatus")
-        status.addStretch()
-        layout.addStretch(2)
-        self.browse = button(layout, "", lambda: page.browse(side), "browseFile", "folder")
-        layout.setAlignment(self.browse, Qt.AlignHCenter)
-        layout.addStretch(2)
+        layout.addWidget(self.strip, 0, Qt.AlignCenter)
+        self.status = label(layout, "", "sub", True)
+        self.status.setAlignment(Qt.AlignCenter)
+        layout.addStretch()
 
     def display(self, path, options, compact):
-        attached = bool(path)
-        self.setProperty("attached", attached)
-        self.setProperty("compact", compact)
-        self.highlight(False)
-        margins = (3, 6, 3, 6) if compact else (19, 18, 19, 10)
-        self.body.setContentsMargins(*margins)
+        self.body.setContentsMargins(0, 3 if compact else 10, 0, 3)
         self.prompt.setVisible(not compact)
-        self.heading.setVisible(not compact)
-        self.tag.setVisible(not compact)
-        self.remove.setVisible(attached)
-        for widget in (self.small, self.role, self.summary, self.replace, self.compact_strip):
-            widget.setVisible(compact)
+        self.header.setVisible(compact)
         if compact:
             self.small.setPixmap(file_icon(path.suffix.lower(), 26))
             self.compact_strip.display([family(path.suffix.lower())])
             self.summary.set_name(path)
             return
-        self.small.clear()
-        self.summary.set_name(None)
-        self.name.set_name(path)
-        self.check.setVisible(attached)
-        self.status.setObjectName("attachedStatus" if attached else "dropStatus")
-        self.status.style().unpolish(self.status)
-        self.status.style().polish(self.status)
-        self.browse.setText("Заменить файл" if path else "Выбрать файл")
+        self.slot.display(path)
         if path:
-            self.status.setText("Файл добавлен")
+            self.status.setText(self.accessibleName())
         elif len(options) == len(FORMATS):
             self.status.setText(format_list(options))
         else:

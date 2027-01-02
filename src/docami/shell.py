@@ -214,6 +214,15 @@ class BaseWindow(QMainWindow):
         if self.job:
             event.ignore()
             return
+        for renderer in (self.pdf_editor.composer.renderer, self.pdf_editor.parts.renderer):
+            if renderer.job:
+                event.ignore()
+                if not renderer.stopping:
+                    self.setEnabled(False)
+                    renderer.stopping = True
+                    renderer.reset()
+                    renderer.idle.connect(self.close)
+                return
         self.updates.on_close()
         self.document_comparison.clear_export()
         self.conversion.invalidate()

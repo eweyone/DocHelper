@@ -12,6 +12,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QDialog, QFileDialo
                                QTableWidget, QTableWidgetItem, QSizePolicy)
 
 from . import NAME
+from .pdf_runtime import pdf_lock
 from .conversion import save_result
 from .convert_text import text_from_word
 from .document_menu import file_icon, FileName
@@ -48,13 +49,13 @@ def excel_rows(stream):
             node.clear()
 
 
-def read_page(path, index=0):
+def read_page(path, index=0, *, max_side=2200):
     import pypdfium2 as pdf
-    ext = path.suffix
+    ext = path.suffix.lower()
     if ext == ".pdf":
-        with pdf.PdfDocument(path) as book:
+        with pdf_lock, pdf.PdfDocument(path) as book:
             page = book[index]
-            scale = min(3, 2200/max(page.get_size()))
+            scale = min(3, max_side/max(page.get_size()))
             bitmap = page.render(scale=scale, rev_byteorder=True)
             try:
                 image = QImage(bitmap.buffer, bitmap.width, bitmap.height, bitmap.stride, QImage.Format_RGB888).copy()
@@ -91,7 +92,7 @@ def read_page(path, index=0):
 
 
 class PreviewDialog(QDialog):
-    def __init__(self, host, output, suggested, page, complete):
+    def __init__(self, host, output, suggested, page, complete, *, index=0):
         super().__init__(host)
         self.host = host
         self.output = output
@@ -108,7 +109,7 @@ class PreviewDialog(QDialog):
         top.addStretch()
         label(top, "Подготовлено в " + output.engine, "sub")
         name = row(layout, 6)
-        label(name, "").setPixmap(file_icon(suggested.suffix, 30))
+        label(name, "").setPixmap(file_icon(suggested.suffix.lower(), 30))
         FileName(name, "strong").set_name(suggested)
         self.info = label(name, "", "sub")
         self.loading = Meter()
@@ -161,7 +162,7 @@ class PreviewDialog(QDialog):
         self.prev.setAccessibleName("Предыдущая страница")
         self.next.setAccessibleName("Следующая страница")
         self.page_list = None
-        if complete is None and page.count > 1:
+        if 1 < page.count <= 500:
             self.page_list = QComboBox()
             self.page_list.setAccessibleName("Номер страницы")
             self.page_list.addItems([str(n) for n in range(1, page.count+1)])
@@ -177,7 +178,7 @@ class PreviewDialog(QDialog):
             self.save.hide()
         for item in self.findChildren(type(self.save)):
             item.setAutoDefault(False)
-        self.show_page(page, 0)
+        self.show_page(page, index)
 
     def choose_destination(self):
         ext = self.output.path.suffix
