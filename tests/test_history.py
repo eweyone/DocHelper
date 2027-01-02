@@ -25,7 +25,7 @@ class HistoryTests(unittest.TestCase):
     def test_beta_and_history(self):
         w=self.w
         self.assertIn(__version__,w.version_button.text())
-        self.assertTrue(w.documents.isEnabled())
+        self.assertTrue(w.home.isEnabled())
         self.assertFalse(hasattr(w, "generation"))
         self.assertEqual(w.pages.currentIndex(),0)
         self.assertFalse(any("Сравнить с ручной книгой" in b.text() for b in w.findChildren(QPushButton)))

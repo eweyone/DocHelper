@@ -42,11 +42,11 @@ class Switch(QCheckBox):
         dark = self.window().property("dark")
         with QPainter(self) as p:
             p.setRenderHint(QPainter.Antialiasing)
-            p.setPen(QColor("#f0f0f0" if dark else "#19243b"))
+            p.setPen(QColor("#f0f0f0" if dark else "#202328"))
             p.drawText(self.rect(), Qt.AlignLeft | Qt.AlignVCenter, self.text())
             x, y = self.width()-48, (self.height()-24)//2
             p.setPen(Qt.NoPen)
-            on, off = ("#efefef", "#505050") if dark else ("#4863d6", "#697a92")
+            on, off = ("#95bfff", "#55585b") if dark else ("#175da6", "#697a92")
             p.setBrush(QColor(on if self.isChecked() else off))
             p.drawRoundedRect(x, y, 44, 24, 12, 12)
             p.setBrush(QColor("#202020") if dark and self.isChecked() else Qt.white)
@@ -68,16 +68,15 @@ def preview(dark):
             p.setBrush(QColor(night if dark else light))
             p.drawRoundedRect(x, y, w, h, min(h/2, 5), min(h/2, 5))
 
-        rect(0, 0, 236, 88, "#eef2fa", "#1e1e1e")
-        rect(4, 4, 57, 80, "#ffffff", "#252525")
-        rect(11, 13, 30, 5, "#405bd0", "#f1f1f1")
-        rect(11, 27, 44, 10, "#e0e6ff", "#494949")
-        rect(11, 44, 36, 4, "#ccd6e9", "#5c5c5c")
-        rect(72, 15, 58, 6, "#637087", "#e8e8e8")
-        for x, key in ((72, "compare"), (153, "convert")):
-            rect(x, 32, 71, 44, "#ffffff", "#303030")
-            icon(key, "#f1f1f1" if dark else "#405bd0").paint(p, x+8, 39, 16, 16)
-            rect(x+8, 61, 43, 4, "#ccd6e9", "#5c5c5c")
+        rect(0, 0, 236, 88, "#ffffff", "#252627")
+        rect(0, 0, 236, 16, "#f6f6f6", "#202122")
+        for x in (8, 64, 120):
+            rect(x, 6, 42, 4, "#bfc2c7", "#55585b")
+        rect(8, 14, 42, 2, "#175da6", "#95bfff")
+        for x, key in ((10, "compare"), (89, "convert")):
+            rect(x, 27, 71, 51, "#f6f6f6", "#303030")
+            icon(key, "#95bfff" if dark else "#175da6").paint(p, x+8, 35, 18, 18)
+            rect(x+8, 62, 45, 4, "#bfc2c7", "#55585b")
     return image
 
 
@@ -92,7 +91,7 @@ class Appearance(QWidget):
         self.hints.colorSchemeChanged.connect(self.follow)
         self.cover = None
         layout = box(self)
-        card = panel(layout, pad=23, gap=16)
+        card = panel(layout, pad=16, gap=10)
         label(card, "Тема", "heading")
         self.auto = Switch(card, "Использовать тему Windows", self.system, self.sync)
         self.info = label(card, "", "sub", True)
@@ -165,16 +164,14 @@ class Appearance(QWidget):
         app = QApplication.instance()
         if css != app.styleSheet():
             app.setStyleSheet(css)
-        accent = "#f1f1f1" if dark else "#405bd0"
+        accent = "#95bfff" if dark else "#175da6"
         for item in w.findChildren(QPushButton):
             key = item.property("glyph")
             if key:
-                item.setIcon(icon(key, accent))
+                color = ("#142139" if dark else "#ffffff") if item.objectName() == "primary" else accent
+                item.setIcon(icon(key, color))
         w.updates.nav.setIcon(icon("download", "#66e4ba" if dark else "#096b4d"))
         w.theme_button.setIcon(icon("sun" if dark else "moon", "#ffd27c" if dark else accent, 22))
-        w.expand()
-        for item in w.findChildren(QPushButton, "compareToggle"):
-            item.indicator(item.isChecked())
         for arrow in w.findChildren(QLabel, "arrow"):
             arrow.setPixmap(icon("arrow", accent).pixmap(20, 20))
         w.theme_button.setIconSize(QSize(22, 22))

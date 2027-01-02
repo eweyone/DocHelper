@@ -20,7 +20,7 @@ from .pdf_copy import prepare_copy
 from .result_preview import PreviewDialog, read_page
 from .conversion import Result
 from . import NAME
-from docami.widgets import button, label, row
+from docami.widgets import box, button, label, row
 
 
 class DocumentComparison:
@@ -34,8 +34,10 @@ class DocumentComparison:
         layout.setSpacing(6)
         heading = row(layout)
         self.title = label(heading, "", "title", weight=1)
-        self.results = button(heading, "Экспорт", self.export_results, "link", "download")
-        self.results.setToolTip("Сохранить результаты сравнения в HTML, Excel или PDF")
+        self.show_list = button(heading, "Список отличий", self.toggle_list, "panelToggle")
+        self.show_list.setCheckable(True)
+        self.show_list.setChecked(True)
+        self.show_list.setToolTip("Показать или скрыть панель отличий")
         self.export_dialog = None
         self.export = button(heading, "PDF в Word", self.export_pdf, "link")
         self.pdf_preview = self.pdf_temp = None
@@ -43,10 +45,16 @@ class DocumentComparison:
         self.export.setToolTip("Сохранить страницы PDF как изображения в новом DOCX без подсветки. Текст внутри изображений не редактируется.")
         self.reset = button(heading, "Очистить", self.clear, "clearComparison")
         self.start = button(heading, "Сравнить", self.run, "primary")
-        self.start.setMinimumWidth(126)
+        self.start.setMinimumWidth(118)
+        self.results = button(heading, "Экспорт", self.export_results, "primary", "download")
+        self.results.setToolTip("Сохранить результаты сравнения в HTML, Excel или PDF")
         self.intro = label(layout, "Перетащите файлы по одному или сразу оба.", "dropStatus")
         self.intro.setContentsMargins(0, 0, 0, 18)
-        self.files = row(layout, 18)
+        body = row(layout, 10)
+        layout.setStretchFactor(body, 1)
+        self.content = box(gap=6)
+        body.addLayout(self.content, 1)
+        self.files = row(self.content, 18)
         for side in range(2):
             drop = DocumentDrop(side, self)
             self.drops.append(drop)
@@ -73,11 +81,11 @@ class DocumentComparison:
         tools.addWidget(self.scale)
         self.scale.currentIndexChanged.connect(self.rescale)
         self.bar = ChangeBar(self)
-        layout.addWidget(self.bar)
+        body.addWidget(self.bar)
         self.card = ChangeCard(self)
         self.hint = label(layout, "", "sub", True)
         layout.addWidget(self.saving)
-        details = row(layout)
+        details = row(self.content)
         self.details = []
         for _ in range(2):
             item = label(details, "", "strong", weight=1)
@@ -86,13 +94,13 @@ class DocumentComparison:
             item.setCursor(Qt.PointingHandCursor)
             item.mousePressEvent = self.inspect_caption
             self.details.append(item)
-        self.panes = panes = row(layout)
+        self.panes = panes = row(self.content)
         for side in range(2):
             view = Preview(side, self)
             panes.addWidget(view, 1)
             self.views.append(view)
             view.verticalScrollBar().valueChanged.connect(lambda value, i=side: self.scroll(i))
-        self.parallel = ParallelView(self, layout, panes)
+        self.parallel = ParallelView(self, self.content, panes)
         self.loading = ComparisonSkeleton(self)
         for keys, delta in (("F3",1), ("Shift+F3",-1), ("Return",1), ("Shift+Return",-1),
                             ("Enter",1), ("Shift+Enter",-1), ("Ctrl+F",1)):
@@ -128,6 +136,8 @@ class DocumentComparison:
         self.parallel.clear()
         self.show_results(False)
         self.changes = []
+        self.bar.counts(())
+        self.bar.refresh()
         self.index = -1
         self.reset.setEnabled(any(self.paths))
         self.start.setEnabled(all(self.paths))
@@ -156,23 +166,31 @@ class DocumentComparison:
         for view in self.views:
             view.clear()
 
+    def toggle_list(self):
+        self.bar.setVisible(self.show_list.isChecked())
+        self.queue_rescale()
+
     def show_results(self, ready):
         layout = self.canvas.layout()
-        pad = 18 if ready else 28
-        layout.setContentsMargins(pad, pad, pad, pad)
+        layout.setContentsMargins(14, 8, 14, 10)
         self.files.setSpacing(12 if ready else 18)
         self.title.setText(pair_title(self.pair) if ready else "Сравнение документов")
         self.export.setVisible(ready and len(set(self.pair)) == 2)
         self.results.setVisible(ready)
-        self.bar.setVisible(ready)
+        self.start.setText("Сравнить снова" if ready else "Сравнить")
+        self.start.setObjectName("repeatComparison" if ready else "primary")
+        self.start.style().unpolish(self.start)
+        self.start.style().polish(self.start)
+        self.show_list.setVisible(ready)
+        self.bar.setVisible(ready and self.show_list.isChecked())
         self.intro.setVisible(not ready)
         for i in range(self.tools.count()):
             self.tools.itemAt(i).widget().setVisible(ready)
         for side, drop in enumerate(self.drops):
             drop.display(self.paths[side], self.expected(side), ready)
             self.views[side].setVisible(ready and self.pair not in GRID_PAIRS)
-        layout.setStretchFactor(self.files, int(not ready))
-        layout.setStretchFactor(self.panes, int(ready))
+        self.content.setStretchFactor(self.files, int(not ready))
+        self.content.setStretchFactor(self.panes, int(ready))
 
     def export_results(self):
         if self.window.job:
@@ -264,17 +282,18 @@ class DocumentComparison:
         else:
             compare, message = compare_documents, "Сравниваю текст и готовлю страницы…"
         self.show_results(True)
-        self.bar.counts(())
         self.hint.hide()
         for detail, view in zip(self.details, self.views):
             detail.show()
             view.show()
+        self.tools.setContentsMargins(0, 0, 0, 26)
         self.loading.begin(message)
         done = self.grid_ready if self.pair in GRID_PAIRS else self.ready
         self.window.run(lambda: compare(a, b), done, self.finish_loading, self.loading.meter.state)
 
     def finish_loading(self, failed):
         self.loading.hide()
+        self.tools.setContentsMargins(0, 0, 0, 0)
         self.hint.show()
         if failed:
             self.invalidate()
@@ -312,6 +331,7 @@ class DocumentComparison:
         QTimer.singleShot(0, self.rescale)
 
     def update_navigation(self):
+        self.bar.refresh()
         self.prev.setEnabled(bool(self.changes))
         self.next.setEnabled(bool(self.changes))
         self.index = -1
@@ -379,12 +399,16 @@ class DocumentComparison:
         if not 0 <= index < len(self.changes):
             return
         QToolTip.hideText()
+        self.go_to_change(index)
+        self.card.open_at(point)
+
+    def go_to_change(self, index):
+        self.card.hide()
         if self.parallel.result:
             self.parallel.move(index)
         else:
             self.index = index
             self.step(0)
-        self.card.open_at(point)
 
     def step(self, delta):
         if not self.changes:
@@ -393,6 +417,7 @@ class DocumentComparison:
             self.parallel.step(delta)
             return
         self.index = (self.index + delta) % len(self.changes)
+        self.bar.select(self.index)
         self.counter.setText(f"{self.index+1} из {len(self.changes)}")
         self.syncing = True
         change = self.changes[self.index]

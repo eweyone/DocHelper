@@ -123,7 +123,7 @@ class Documents(unittest.TestCase):
         self.assertEqual(window.pages.count(), 4)
         window.compare_link.click()
         app.processEvents()
-        self.assertTrue(window.documents.isChecked())
+        self.assertTrue(window.compare_link.isChecked())
         self.assertEqual(window.pages.currentWidget().horizontalScrollBar().maximum(), 0)
         self.assertEqual(window.pages.currentWidget().verticalScrollBar().maximum(), 0)
         return window.document_comparison
@@ -211,6 +211,48 @@ class Documents(unittest.TestCase):
         self.assertTrue(all(view.document is None for view in page.views))
         page.reset.click()
         self.assertEqual(page.paths,[None,None])
+
+    def test_changes_follow_selection_shortcuts_filters_and_clear(self):
+        page = self.open_comparison()
+        a = pdf(self.root/"1.pdf", ["Срок 10 дней", "Тираж 40 шт."])
+        b = pdf(self.root/"2.pdf", ["Срок 15 дней", "Тираж 50 шт."])
+        page.pick(0, [a, b])
+        page.start.click()
+        wait(page.window)
+        self.assertFalse(self.errors)
+        panel = page.bar
+        changes = panel.list
+        self.assertEqual(changes.model().rowCount(), 2)
+        self.assertIn("40", changes.model().index(1).data())
+        self.assertEqual(changes.currentIndex().row(), 0)
+        self.assertTrue(all(d.compact_strip.active == {".pdf"} for d in page.drops))
+        self.assertLess(page.views[1].geometry().right(), panel.x())
+        self.assertTrue(all(d.summary.width() >= 80 for d in page.drops))
+        self.assertEqual(page.window.pages.currentWidget().horizontalScrollBar().maximum(), 0)
+        QTest.mouseClick(changes.viewport(), Qt.LeftButton,
+                         pos=changes.visualRect(changes.model().index(1)).center())
+        self.assertEqual(page.index, 1)
+        self.assertIn("50", page.details[1].text())
+        QTest.keyClick(changes, Qt.Key_F3)
+        self.assertEqual(changes.currentIndex().row(), 0)
+        page.show_list.click()
+        app.processEvents()
+        self.assertFalse(panel.isVisible())
+        page.next.click()
+        page.show_list.click()
+        app.processEvents()
+        self.assertEqual(changes.currentIndex().row(), 1)
+        panel.categories.click()
+        control = panel.filters[page.changes[0].info.category]
+        self.assertTrue(control.isVisible())
+        control.click()
+        self.assertEqual(changes.model().rowCount(), 0)
+        self.assertFalse(changes.currentIndex().isValid())
+        control.click()
+        self.assertEqual(changes.currentIndex().row(), 0)
+        page.clear()
+        self.assertEqual(changes.model().rowCount(), 0)
+        self.assertFalse(panel.isVisible())
 
     def test_navigation_and_isolation(self):
         a = pdf(self.root/"1.pdf", ["Цена 100 рублей.", "Срок 15 дней."])

@@ -127,7 +127,7 @@ class FormatStrip(QWidget):
         self.refresh()
 
     def refresh(self):
-        size = min(52, max(24, self.width()//len(self.icons)-2))
+        size = min(52, max(22, self.width()//len(self.icons)-2))
         for ext, (art, caption) in self.icons.items():
             enabled = ext in self.active
             if ext in self.buttons:
@@ -171,14 +171,26 @@ class DocumentDrop(Drop):
         self.setAccessibleName(title)
         self.files.connect(lambda paths: page.pick(side, paths))
         self.body = box(self, gap=0)
-        header = row(self.body, 9)
-        tag = label(header, ("Было", "Стало")[side], ("beforeTag", "afterTag")[side])
+        header = row(self.body, 4)
+        status_text = ("Было", "Стало")[side]
+        self.tag = tag = label(header, status_text, ("beforeTag", "afterTag")[side])
         tag.setAlignment(Qt.AlignCenter)
         tag.setFixedSize(60, 26)
         self.heading = label(header, title, "dropHeading", weight=1)
         self.small = label(header, "")
-        self.summary = FileName(header, "sub")
-        self.replace = button(header, "Заменить", lambda: page.browse(side), "link")
+        caption = box(gap=1)
+        header.addLayout(caption, 1)
+        self.role = label(caption, status_text, "sub")
+        self.summary = FileName(caption, "strong")
+        self.compact_strip = FormatStrip(FORMATS, captions=False)
+        self.compact_strip.setFixedWidth(120)
+        self.compact_strip.setFixedHeight(28)
+        for art, _ in self.compact_strip.icons.values():
+            art.setFixedHeight(28)
+        header.addWidget(self.compact_strip)
+        self.replace = button(header, "", lambda: page.browse(side), "link", "folder")
+        self.replace.setAccessibleName("Заменить файл. " + title)
+        self.replace.setToolTip("Заменить файл")
         self.remove = button(header, "×", lambda: page.remove(side), "removeFile")
         self.remove.setToolTip("Убрать файл из сравнения")
         self.remove.setAccessibleName("Убрать файл из сравнения. " + title)
@@ -213,16 +225,19 @@ class DocumentDrop(Drop):
     def display(self, path, options, compact):
         attached = bool(path)
         self.setProperty("attached", attached)
+        self.setProperty("compact", compact)
         self.highlight(False)
-        margins = (10, 5, 10, 5) if compact else (19, 18, 19, 10)
+        margins = (3, 6, 3, 6) if compact else (19, 18, 19, 10)
         self.body.setContentsMargins(*margins)
         self.prompt.setVisible(not compact)
         self.heading.setVisible(not compact)
+        self.tag.setVisible(not compact)
         self.remove.setVisible(attached)
-        for widget in (self.small, self.summary, self.replace):
+        for widget in (self.small, self.role, self.summary, self.replace, self.compact_strip):
             widget.setVisible(compact)
         if compact:
             self.small.setPixmap(file_icon(path.suffix.lower(), 26))
+            self.compact_strip.display([family(path.suffix.lower())])
             self.summary.set_name(path)
             return
         self.small.clear()

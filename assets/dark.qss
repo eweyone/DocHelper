@@ -1,25 +1,25 @@
-QWidget {color:#f0f0f0}
-QFrame#releaseCard {background:#252525;border-color:#383838;}
+QWidget {color:#f1f1f1}
+QFrame#releaseCard {background:#252627;border-color:#3b3d40;}
 QPushButton#releaseToggle:hover {background:#303030;}
 QPushButton#releaseToggle:focus {border-color:#777777;}
-QMainWindow, QStackedWidget, QScrollArea, QWidget#canvas, QDialog, QDialog#history, QDialog#setup, QDialog#preview, QDialog#failure, QMessageBox {background:#1e1e1e}
-QFrame#rail {background:#181818;border-color:#383838}
-QFrame#panel, QFrame#card, QFrame#changeBar, QFrame#changeCard, QPushButton#toolCard, QPushButton#choice, QPushButton, QComboBox, QSpinBox, QComboBox QAbstractItemView, QMenu, QTextEdit, QTableWidget, QTableView, QListWidget, QPlainTextEdit, QLineEdit, QToolTip {background:#252525;color:#f0f0f0;border-color:#383838;selection-background-color:#494949;selection-color:white}
-QPushButton#theme, QPushButton#link, QPushButton#more, QPushButton#railAction, QPushButton#nav, QPushButton#version, QPushButton#tab, QPushButton#clearComparison, QPushButton#removeFile {background:transparent;color:#d4d4d4}
-QPushButton#theme:hover, QPushButton#nav:hover, QPushButton#railAction:hover, QPushButton#link:hover, QPushButton#version:hover, QPushButton#removeFile:hover, QPushButton#more:hover, QPushButton:hover, QMenu::item:selected, QComboBox QAbstractItemView::item:selected, QFrame#entry:hover {background:#303030;color:#f0f0f0}
-QPushButton#primary {background:#f1f1f1;color:#171717}
-QPushButton#primary:hover {background:#dcdcdc;color:#121212}
+QMainWindow, QStackedWidget, QScrollArea, QWidget#canvas, QDialog, QDialog#history, QDialog#setup, QDialog#preview, QDialog#failure, QMessageBox {background:#202122}
+QFrame#header {background:#202122;border-color:#3b3d40}
+QFrame#panel, QFrame#card, QFrame#changeBar, QFrame#changeCard, QPushButton#toolCard, QPushButton#choice, QPushButton, QComboBox, QSpinBox, QComboBox QAbstractItemView, QMenu, QTextEdit, QTableWidget, QTableView, QListWidget, QPlainTextEdit, QLineEdit, QToolTip {background:#252627;color:#f1f1f1;border-color:#3b3d40;selection-background-color:#494949;selection-color:white}
+QPushButton#theme, QPushButton#link, QPushButton#more, QPushButton#headerAction, QPushButton#nav, QPushButton#version, QPushButton#tab, QPushButton#clearComparison, QPushButton#removeFile {background:transparent;color:#d4d4d4}
+QPushButton#theme:hover, QPushButton#nav:hover, QPushButton#headerAction:hover, QPushButton#link:hover, QPushButton#version:hover, QPushButton#removeFile:hover, QPushButton#more:hover, QPushButton:hover, QMenu::item:selected, QComboBox QAbstractItemView::item:selected, QFrame#entry:hover {background:#303030;color:#f1f1f1}
+QPushButton#primary {background:#95bfff;color:#142139}
+QPushButton#primary:hover {background:#b3d1ff;color:#142139}
 QPushButton#primary:disabled, QPushButton:disabled, QPushButton#clearComparison:disabled, QPushButton#nav:disabled, QPushButton#changeFilter:disabled {background:#2c2c2c;color:#929292}
 QPushButton#link, QPushButton#browseFile, QLabel#accent, QPushButton#tab:checked, QLabel#filterName[active="true"] {color:#f1f1f1}
-QPushButton#tab {border-color:#383838}
+QPushButton#tab {border-color:#3b3d40}
 QPushButton#tab:checked, QPushButton#browseFile, QPushButton#toolCard:hover, QPushButton#choice:hover, QPushButton:focus, QComboBox:focus, QSpinBox:focus {border-color:#777777}
-QPushButton#nav:checked, QPushButton#choice:checked, QPushButton#compareToggle:checked, QPushButton#changeFilter:checked, QLabel#currentRelease, QTabBar#sheets::tab:selected {background:#373737;color:#f1f1f1;border-color:#6b6b6b}
-QLabel#sub, QLabel#dropStatus, QLabel#filterName, QLabel#filterCount, QLabel#formatName, QLabel#change {color:#aeaeae}
-QLabel#detail, QPlainTextEdit#changeField, QLabel#filterCount, QPushButton#changeFilter, QPushButton#compareToggle, QTabBar#sheets::tab, QHeaderView::section, QSpinBox::up-button, QSpinBox::down-button, QGraphicsView#preview {background:#303030;color:#d4d4d4;border-color:#383838}
+QPushButton#choice:checked, QPushButton#compareToggle:checked, QPushButton#changeFilter:checked, QLabel#currentRelease, QTabBar#sheets::tab:selected {background:#373737;color:#f1f1f1;border-color:#6b6b6b}
+QLabel#sub, QLabel#dropStatus, QLabel#filterName, QLabel#filterCount, QLabel#formatName, QLabel#change {color:#b9bcbf}
+QLabel#detail, QPlainTextEdit#changeField, QLabel#filterCount, QPushButton#changeFilter, QPushButton#compareToggle, QTabBar#sheets::tab, QHeaderView::section, QSpinBox::up-button, QSpinBox::down-button, QGraphicsView#preview {background:#303030;color:#d4d4d4;border-color:#3b3d40}
 QLabel#filterCount[active="true"] {background:#ededed;color:#191919}
 QLabel#compareArt {background:#303030}
 QLabel#convertArt {background:#303030}
-QFrame#drop, QFrame#drop[attached="true"] {background:#252525;border-color:#5c5c5c}
+QFrame#drop, QFrame#drop[attached="true"] {background:#252627;border-color:#5c5c5c}
 QFrame#drop[hovering="true"], QFrame#drop[attached="true"][hovering="true"] {background:#373737;border-color:#f1f1f1}
 QLabel#formatName[format="Word"] {color:#91afff}
 QLabel#formatName[format="Excel"], QLabel#attachedStatus, QLabel#good {color:#66e4ba}
@@ -33,17 +33,25 @@ QPushButton#updateNotice {background:#272727;border-color:#484848}
 QPushButton#noticeClose {background:transparent}
 QPushButton#noticeClose:hover {background:#444444}
 QLabel#warn {background:#463620;color:#ffcf80}
-QTableView {gridline-color:#383838}
+QTableView {gridline-color:#3b3d40}
 QScrollBar::handle {background:#565656}
 QScrollBar::handle:hover, QScrollBar::handle:pressed {background:#797979}
-QTabBar#sheets::tab:!selected:hover, QPushButton#segment:checked {background:#393939;color:#f0f0f0}
-QScrollArea#pending, QWidget#pendingList {background:#252525}
-QPushButton#nav[tree="true"]:checked {color:#d4d4d4;background:transparent}
+QTabBar#sheets::tab:!selected:hover, QPushButton#segment:checked {background:#393939;color:#f1f1f1}
+QScrollArea#pending, QWidget#pendingList {background:#252627}
 QPushButton#theme:focus, QPushButton#theme:hover {background:#303030}
-QPushButton#browseFile {background:#252525}
+QPushButton#browseFile {background:#252627}
 QPushButton#browseFile:hover, QPushButton#browseFile:focus, QPushButton#changeFilter:hover, QPushButton#compareToggle:hover, QPushButton#tab:hover, QPushButton#version:focus, QPushButton#more:hover {background:#373737;color:#f1f1f1}
 QHeaderView, QTableCornerButton::section {background:#303030;border:0}
-QPushButton#changeFilter:disabled {border-color:#383838}
+QPushButton#changeFilter:disabled {border-color:#3b3d40}
 QPushButton#compareToggle:hover, QPushButton#browseFile:hover {border-color:#6b6b6b}
 QLabel#betaBadge {color:#ffb765;border-color:#ef9c44}
 QTableWidget#previewTable {alternate-background-color:#2b2b2b;}
+
+QFrame#changeBar, QListView#differences, QWidget#canvas {background:#252627;color:#f1f1f1}
+QFrame#drop[compact="true"] {border-color:#3b3d40}
+QPushButton#nav:checked {color:#95bfff;border-bottom-color:#95bfff}
+QPushButton#headerAction:checked, QPushButton#panelToggle:checked, QPushButton#compareToggle:checked, QPushButton#changeFilter:checked, QPushButton#choice:checked {background:#233c5e;color:#95bfff;border-color:#95bfff}
+QPushButton#panelToggle:focus, QPushButton#panelToggle:checked:focus, QPushButton#categories:focus, QPushButton#primary:focus {border-color:#95bfff}
+QPushButton#nav:focus, QPushButton#headerAction:focus, QPushButton#theme:focus {background:#3b3d40}
+QPushButton#link, QPushButton#browseFile, QLabel#accent, QPushButton#tab:checked, QLabel#filterName[active="true"] {color:#95bfff}
+QGraphicsView#preview {background:#171819;border-color:#171819}
