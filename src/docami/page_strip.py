@@ -5,8 +5,8 @@ from collections import OrderedDict
 from PySide6.QtCore import (QAbstractListModel, QEvent, QMimeData, QModelIndex, QObject, QPoint, QRect,
                             QSize, Qt, QTimer, Signal)
 from PySide6.QtGui import QColor, QDrag, QPainter, QPen, QPixmap, QRegion
-from PySide6.QtWidgets import (QApplication, QComboBox, QLabel, QAbstractItemView, QScrollArea,
-                               QSizePolicy, QToolTip, QWidget)
+from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QLabel, QAbstractItemView, QScrollArea,
+                               QSizePolicy, QStyle, QStyleOptionButton, QToolTip, QWidget)
 
 from .document_menu import FileName, file_icon
 from .widgets import box, button, label, row
@@ -141,6 +141,48 @@ class SourcePages:
         return self.sources[group], i-self.starts[group]
 
 
+def check_colors(dark):
+    return (QColor("#95bfff" if dark else "#175da6"),
+            QColor("#b9bcbf" if dark else "#565e67"),
+            QColor("#252627" if dark else "white"))
+
+
+def paint_check(p, pos, checked, colors, partial=False):
+    accent, sub, paper = colors
+    check = QRect(pos,QSize(20,20))
+    p.setPen(QPen(accent if checked else sub,1.4))
+    p.setBrush(accent if checked else paper)
+    p.drawRoundedRect(check,4,4)
+    if checked:
+        p.setPen(QPen(paper,2))
+        center = check.center()
+        if partial:
+            p.drawLine(center+QPoint(-5,0),center+QPoint(6,0))
+        else:
+            p.drawPolyline([center+QPoint(-5,0),center+QPoint(-1,4),center+QPoint(6,-4)])
+
+
+class AllPagesCheck(QCheckBox):
+    """Те же три состояния, что у группы, с клавиатурой и доступностью QCheckBox."""
+
+    def hitButton(self, pos):
+        return self.rect().contains(pos)
+
+    def paintEvent(self, event):
+        super().paintEvent(event)
+        option = QStyleOptionButton()
+        self.initStyleOption(option)
+        area = self.style().subElementRect(QStyle.SE_CheckBoxIndicator,option,self)
+        with QPainter(self) as p:
+            p.setRenderHint(QPainter.Antialiasing)
+            if not self.isEnabled():
+                p.setOpacity(.55)
+            colors = check_colors(self.window().property("dark"))
+            paint_check(p,area.topLeft(),self.isChecked(),colors,self.checkState()==Qt.PartiallyChecked)
+            if self.hasFocus():
+                p.fillRect(0,self.height()-2,self.width(),2,colors[0])
+
+
 class PageStrip(QAbstractItemView):
     """Плоская модель для клавиатуры и диктора. Геометрия хранится только по группам."""
     focusPage = Signal(int)
@@ -156,6 +198,7 @@ class PageStrip(QAbstractItemView):
         super().__init__()
         self.renderer = renderer
         self.output = output
+        self.previewing = False
         self.checked = set()
         self.anchor = 0
         self.press = self.marker = self.hover = None
@@ -268,7 +311,9 @@ class PageStrip(QAbstractItemView):
         group = items.group(i)
         r,c = divmod(i-items.starts[group],self.columns)
         y = self.tops[group]+self.header+r*self.height_px-offset
-        return QRect(c*width//self.columns,y,width//self.columns,self.height_px)
+        left = c*width//self.columns
+        right = (c+1)*width//self.columns
+        return QRect(left,y,right-left,self.height_px)
 
     def header_rect(self, group):
         y = min(max(0,self.tops[group]-self.verticalOffset()),
@@ -292,7 +337,8 @@ class PageStrip(QAbstractItemView):
             return QModelIndex()
         items = self.model().items
         r = (y-self.tops[g]-self.header)//self.height_px
-        c = pos.x()*self.columns//max(1,self.viewport().width())
+        # Обратное отображение границ visualRect, включая первый пиксель каждой ячейки.
+        c = ((pos.x()+1)*self.columns-1)//max(1,self.viewport().width())
         i = items.starts[g]+r*self.columns+c
         if i < items.starts[g+1]:
             return self.model().index(i)
@@ -346,6 +392,11 @@ class PageStrip(QAbstractItemView):
         if index.isValid():
             self.focusPage.emit(index.row())
             self.viewport().update()
+
+    def focusInEvent(self, event):
+        super().focusInEvent(event)
+        if event.reason() in (Qt.TabFocusReason,Qt.BacktabFocusReason):
+            self.focused(self.currentIndex())
 
     def selected_rows(self):
         if self.checked or not self.output:
@@ -523,10 +574,9 @@ class PageStrip(QAbstractItemView):
 
     def paintEvent(self, e):
         dark = self.window().property("dark")
-        self.accent = QColor("#95bfff" if dark else "#175da6")
+        self.check_colors = check_colors(dark)
+        self.accent, self.sub, self.paper = self.check_colors
         self.ink = QColor("#f1f1f1" if dark else "#202328")
-        self.sub = QColor("#b9bcbf" if dark else "#565e67")
-        self.paper = QColor("#252627" if dark else "white")
         self.stroke = QColor("#414446" if dark else "#dcdde0")
         self.tint = QColor("#233c5e" if dark else "#e4f0ff")
         rect = self.viewport().rect()
@@ -570,19 +620,6 @@ class PageStrip(QAbstractItemView):
                 p.setPen(self.paper)
                 p.drawText(badge,Qt.AlignCenter,f"Листов {self.drag_count}")
 
-    def paint_check(self, p, pos, checked, partial=False):
-        check = QRect(pos,QSize(20,20))
-        p.setPen(QPen(self.accent if checked else self.sub,1.4))
-        p.setBrush(self.accent if checked else self.paper)
-        p.drawRoundedRect(check,4,4)
-        if checked:
-            p.setPen(QPen(self.paper,2))
-            center = check.center()
-            if partial:
-                p.drawLine(center+QPoint(-5,0),center+QPoint(6,0))
-            else:
-                p.drawPolyline([center+QPoint(-5,0),center+QPoint(-1,4),center+QPoint(6,-4)])
-
     def paint_header(self, p, g):
         rect = self.header_rect(g)
         items = self.model().items
@@ -601,7 +638,7 @@ class PageStrip(QAbstractItemView):
         p.drawText(rect.adjusted(left,0,0,0),Qt.AlignVCenter,text)
         if self.hover and rect.contains(self.hover) and self.hover.x()>=rect.width()-72:
             p.fillRect(rect.adjusted(rect.width()-72,0,0,0),self.tint)
-        self.paint_check(p,rect.topRight()+QPoint(-65,4),k,0<k<s.pages)
+        paint_check(p,rect.topRight()+QPoint(-65,4),k,self.check_colors,0<k<s.pages)
         p.setPen(self.ink)
         p.drawText(rect.adjusted(rect.width()-38,0,0,0),Qt.AlignVCenter,"Все")
 
@@ -611,7 +648,8 @@ class PageStrip(QAbstractItemView):
             return
         ref = self.model().items[i]
         checked = i in self.checked
-        current = i == self.currentIndex().row()
+        focused = i == self.currentIndex().row()
+        current = focused and self.previewing
         hovered = self.hover is not None and rect.contains(self.hover)
         if self.output or checked or hovered:
             p.fillRect(rect.adjusted(2,2,-2,-2),self.tint if checked or hovered else self.paper)
@@ -636,10 +674,12 @@ class PageStrip(QAbstractItemView):
             p.setBrush(Qt.NoBrush)
             p.setPen(QPen(self.accent,2,Qt.SolidLine if checked else Qt.DashLine))
             p.drawRoundedRect(rect.adjusted(3,3,-3,-3),4,4)
-        if current and self.hasFocus():
-            p.fillRect(rect.x()+6,rect.bottom()-4,rect.width()-12,3,self.accent)
-        self.paint_check(p,rect.topLeft()+QPoint(7,7),checked)
-        p.setPen(self.accent if current or checked else self.ink)
+        if current:
+            p.fillRect(rect.x()+2,rect.y()+5,4,rect.height()-10,self.accent)
+        if focused and self.hasFocus():
+            p.fillRect(rect.x()+6,rect.bottom()-3,rect.width()-12,2,self.accent)
+        paint_check(p,rect.topLeft()+QPoint(7,7),checked,self.check_colors)
+        p.setPen(self.accent if current else self.ink)
         if self.output:
             line = QRect(area.right()+10,rect.center().y()-23,rect.width()-area.right()-17,22)
             p.drawText(line,Qt.AlignVCenter,f"Страница {i+1}")
@@ -647,7 +687,7 @@ class PageStrip(QAbstractItemView):
             p.drawText(line.translated(0,23),Qt.AlignVCenter,
                        p.fontMetrics().elidedText(caption(ref),Qt.ElideMiddle,line.width()))
         else:
-            p.drawText(QRect(rect.x(),area.bottom()+1,rect.width(),21),Qt.AlignCenter,str(ref[1]+1))
+            p.drawText(QRect(rect.x(),area.bottom()+1,rect.width(),17),Qt.AlignCenter,str(ref[1]+1))
 
 
 class PageViewer(QWidget):
@@ -656,6 +696,7 @@ class PageViewer(QWidget):
         super().__init__()
         self.renderer = renderer
         self.key = None
+        self.setObjectName("pageViewer")
         self.setMinimumWidth(310)
         self.setSizePolicy(QSizePolicy.Ignored,QSizePolicy.Expanding)
         body = box(self,gap=0)
@@ -671,8 +712,8 @@ class PageViewer(QWidget):
         self.picture.setAlignment(Qt.AlignCenter)
         self.area.setWidget(self.picture)
         body.addWidget(self.area,1)
-        controls = row(body,4)
-        controls.setContentsMargins(6,5,6,5)
+        controls = row(body,3)
+        controls.setContentsMargins(3,5,3,5)
         self.prev = button(controls,"‹",lambda: navigate(-1),"link")
         self.counter = label(controls,"","strong")
         self.next = button(controls,"›",lambda: navigate(1),"link")
@@ -681,7 +722,7 @@ class PageViewer(QWidget):
         self.zoom = QComboBox()
         self.zoom.setAccessibleName("Масштаб страницы")
         self.zoom.addItems(["Целиком","50 %","75 %","100 %","150 %","200 %"])
-        self.zoom.setFixedWidth(105)
+        self.zoom.setFixedWidth(100)
         controls.addWidget(self.zoom)
         self.plus = button(controls,"+",lambda: self.step(1),"link")
         for b,name in ((self.minus,"Уменьшить"),(self.plus,"Увеличить"),(self.prev,"Предыдущая страница"),

@@ -4,19 +4,19 @@ from tempfile import TemporaryDirectory
 from threading import Event
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import (QCheckBox, QFileDialog, QInputDialog, QMessageBox,
+from PySide6.QtWidgets import (QFileDialog, QInputDialog, QMessageBox,
                                QSizePolicy, QSpinBox, QSplitter, QWidget)
 
 from .batch_view import BatchPanel
 from .loading import Meter
-from .page_strip import PageStrip, PageViewer, Renderer
+from .page_strip import AllPagesCheck, PageStrip, PageViewer, Renderer
 from .pdf_operations import MAX_PAGES, MAX_PHOTOS, compose_pages, prepare_sources
 from .result_preview import PreviewDialog, read_page
 from .widgets import Drop, box, button, label, row
 
 
 class Composer(Drop):
-    hint = "Нажмите страницу для просмотра, отметьте галочкой для добавления"
+    hint = "Нажмите на лист для просмотра. Для выбора поставьте галочку."
 
     def __init__(self, host, line):
         super().__init__()
@@ -50,7 +50,7 @@ class Composer(Drop):
         head.setContentsMargins(12,4,10,4)
         label(head,"Источники","strong")
         self.files_count = label(head,"","sub",weight=1)
-        self.all = QCheckBox("Все страницы")
+        self.all = AllPagesCheck("Все страницы")
         self.all.setObjectName("allPages")
         self.all.setMinimumHeight(31)
         self.all.setMinimumWidth(self.all.sizeHint().width())
@@ -61,7 +61,7 @@ class Composer(Drop):
         left.addWidget(self.input,1)
 
         result = QWidget()
-        result.setMinimumWidth(214)
+        result.setMinimumWidth(222)
         self.work.addWidget(result)
         middle = box(result,gap=0)
         header = row(middle,6)
@@ -141,6 +141,7 @@ class Composer(Drop):
             self.tip.setText(self.hint)
         selected = len(self.output.checked)
         self.count.setText(f"Выбрано {selected}" if selected else f"{n} из {MAX_PAGES}")
+        self.remove.setText(f"Убрать ({selected})" if selected > 1 else "Убрать")
         self.move.setVisible(n>1)
         self.remove.setVisible(bool(n))
         self.at.setMaximum(n+1 if n else 0)
@@ -222,7 +223,12 @@ class Composer(Drop):
     def view(self, strip, i):
         items = strip.model().items
         if 0 <= i < len(items):
+            if self.active is not None and self.active is not strip:
+                self.active.previewing = False
+                self.active.viewport().update()
             self.active = strip
+            strip.previewing = True
+            strip.viewport().update()
             source, page = items[i]
             if strip is self.output:
                 self.viewer.show_page(items[i],i,len(items),True)
@@ -366,6 +372,8 @@ class Composer(Drop):
         self.session = TemporaryDirectory(dir=self.host.workspace)
         self.sources.clear()
         self.refs = []
+        if self.active is not None:
+            self.active.previewing = False
         self.active = None
         self.input.reset_items(())
         self.output.reset_items(())

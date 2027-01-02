@@ -170,7 +170,8 @@ QFrame#workspace[hovering="true"] {background:#e4f0ff; border:1px dashed #175da6
 QPushButton#fileAction {padding:2px;background:transparent;border:1px solid transparent}
 QPushButton#fileAction:hover, QPushButton#fileAction:focus, QPushButton#link:focus {background:#e4f0ff;border:1px solid #175da6}
 QLabel[chosen="true"] {background:#e4f0ff;border:1px solid #175da6;border-radius:4px}
-QCheckBox#allPages::indicator {width:19px;height:19px}
+QCheckBox#allPages::indicator {width:20px;height:20px;border:0;background:transparent}
+QWidget#pageViewer QPushButton#link {font-size:19px;padding:1px;min-height:26px}
 QSplitter#composition::handle {background:#dcdde0}
 QSplitter#composition::handle:hover {background:#175da6}
 QAbstractItemView#inputStrip, QAbstractItemView#resultStrip {background:#f6f6f6;border:0;border-top:1px solid #dcdde0;border-bottom:1px solid #dcdde0}

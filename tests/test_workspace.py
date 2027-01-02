@@ -118,6 +118,54 @@ class WorkspaceTests(unittest.TestCase):
         self.assertTrue(strip.viewport().rect().contains(point))
         QTest.mouseClick(strip.viewport(), Qt.LeftButton, mods, point)
 
+    def test_preview_follows_keyboard_focus_without_changing_checks(self):
+        p = self.editor()
+        drop(p,[self.a,self.b])
+        wait(self.w)
+        self.click_page(p.input,1)
+        p.add_all.click()
+        self.render(p)
+        self.click_page(p.output,4)
+        self.render(p)
+        self.assertEqual(p.viewer.key,(p.sources[1],1))
+        p.input.setFocus(Qt.BacktabFocusReason)
+        self.render(p)
+        self.assertEqual(p.viewer.key,(p.sources[0],1))
+        self.assertTrue(p.input.previewing)
+        self.assertFalse(p.output.previewing)
+        self.assertFalse(p.input.checked)
+        p.output.setFocus(Qt.TabFocusReason)
+        self.render(p)
+        self.assertEqual(p.viewer.key,p.refs[4])
+        self.assertTrue(p.output.previewing)
+        self.assertFalse(p.input.previewing)
+        self.assertEqual(p.output.checked,set(range(5)))
+        self.assertIn("5",p.remove.text())
+
+    def test_source_checkbox_hit_area_matches_column_edges(self):
+        p = self.editor()
+        drop(p,[self.a])
+        wait(self.w)
+        strip = p.input
+        p.work.setSizes([314,230,326])
+        self.render(p)
+        self.assertEqual(strip.columns,3)
+        for i in range(3):
+            rect = strip.visualRect(strip.model().index(i))
+            for corner in (rect.topLeft(),rect.bottomRight()):
+                self.assertEqual(strip.indexAt(corner).row(),i)
+            for delta in (QPoint(0,15),QPoint(29,33)):
+                QTest.mouseClick(strip.viewport(),Qt.LeftButton,pos=rect.topLeft()+delta)
+                self.assertEqual(strip.checked,{i} if delta.x()==0 else set())
+            QTest.mouseClick(strip.viewport(),Qt.LeftButton,pos=rect.topLeft()+QPoint(30,15))
+            self.assertFalse(strip.checked)
+            self.assertEqual(p.viewer.key,(p.sources[0],i))
+        QTest.mouseClick(p.all,Qt.LeftButton,pos=QPoint(2,2))
+        self.assertEqual(strip.checked,{0,1,2})
+        QTest.keyClick(p.all,Qt.Key_Space)
+        self.assertFalse(strip.checked)
+        self.render(p)
+
     def test_preview_independent_of_cross_file_selection(self):
         p = self.editor()
         drop(p,[self.a,self.b])
