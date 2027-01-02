@@ -125,13 +125,14 @@ class BaseWindow(QMainWindow):
         self.pages.setCurrentIndex(index)
         self.pages.currentWidget().verticalScrollBar().setValue(0)
 
-    def run(self, work, done, finish, progress=None):
+    def run(self, work, done, finish, progress=None, *, lock_pages=True):
         if self.job:
             return
         self.job = Job((lambda: progress.track(work)) if progress else work)
         self.on_done = done
         self.on_finish = finish
-        self.pages.setEnabled(False)
+        if lock_pages:
+            self.pages.setEnabled(False)
         for item in self.navigation:
             item.setEnabled(False)
         self.errors_button.setEnabled(False)
@@ -216,5 +217,7 @@ class BaseWindow(QMainWindow):
         self.updates.on_close()
         self.document_comparison.clear_export()
         self.conversion.invalidate()
+        self.conversion.batch.dispose()
+        self.pdf_editor.dispose()
         self.work.cleanup()
         super().closeEvent(event)

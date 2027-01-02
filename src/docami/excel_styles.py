@@ -216,6 +216,11 @@ def formatted(number, code, date1904=False):
     if not mask or any(c in mask for c in ("[<","[>","[=")):
         return show(number)
     currency = re.search(r"\[\$([^-\]]+)", mask)
+    if re.search(r"\[[hms]+\]", mask, re.I):
+        if not re.fullmatch(r"\[h\]:mm:ss", mask, re.I) or number < 0:
+            return show(number)
+        hours, remainder = divmod(round(number * 86400), 3600)
+        return f"{hours}:{remainder//60:02}:{remainder%60:02}"
     mask = re.sub(r"\[[^]]*\]|[_*].", "", mask).replace("\\","")
     pattern = re.sub('"[^"]*"', "", mask).lower()
     if re.search(r"[dyhs]", pattern) and re.fullmatch(r"[dymhs .:/\-ap]+", pattern):
@@ -227,7 +232,8 @@ def formatted(number, code, date1904=False):
             def replace(match):
                 token = match[0]
                 key = token[0]
-                if key == "m" and (":" in pattern[:match.start()] or pattern.startswith("mm:ss")):
+                if key == "m" and (re.search(r"h+:$", pattern[:match.start()])
+                                   or pattern[match.end():].startswith(":s")):
                     key = "min"
                 value = {"y":date.year, "d":date.day, "m":date.month,
                          "min":date.minute, "h":date.hour, "s":date.second}[key]

@@ -54,6 +54,7 @@ def text_to_word(text, target):
     doc = f'<w:document xmlns:w="{W[1:-1]}"><w:body>{"".join(paragraphs)}</w:body></w:document>'
     package(target, [("word/document.xml", "wordprocessingml.document.main", doc)],
             [("_rels/.rels", "officeDocument", "word/document.xml")])
+    report("Создание документа Word", len(lines), len(lines), "Строк готово")
 
 
 def csv_delimiter(text):
@@ -61,15 +62,20 @@ def csv_delimiter(text):
     def score(delimiter):
         reader = csv.reader(StringIO(text), delimiter=delimiter, strict=True)
         widths = []
+        decimals = 0
         try:
-            widths.extend(len(row) for row in islice(reader, 100) if row)
+            for row in islice(reader, 100):
+                if row:
+                    widths.append(len(row))
+                if delimiter != "," and len(row) > 1:
+                    decimals += any(re.fullmatch(r"[+-]?\d+,\d+", v.strip()) for v in row)
         except csv.Error:
             # Учитываем уже прочитанные записи. Полный разбор покажет ошибку кавычек.
             pass
         # Короткая строка допустима. Запятая в дробях обычно отсутствует в заголовке.
         counts = Counter(w for w in widths if w > 1)
         return (bool(widths and widths[0] > 1), sum(counts.values()), max(counts.values(), default=0),
-                sum(counts.elements()))
+                decimals, sum(counts.elements()))
 
     return max(",;\t", key=score)
 
@@ -100,6 +106,7 @@ def csv_to_excel(path, target):
                      ("xl/worksheets/sheet1.xml", "spreadsheetml.worksheet", data)],
             [("_rels/.rels", "officeDocument", "xl/workbook.xml"),
              ("xl/_rels/workbook.xml.rels", "worksheet", "worksheets/sheet1.xml")])
+    report("Чтение CSV", len(text), len(text), "Символов")
 
 
 def sheet_names(source):
@@ -166,3 +173,4 @@ def export_sheet(path, target, selected, *, displayed=True):
                 row = ["'"+v if v.lstrip().startswith(("=", "+", "-", "@"))
                        and not re.fullmatch(r"[+-]?\d+([.,]\d+)?", v) else v for v in row]
             writer.writerow(row)
+    report("Экспорт таблицы", len(rows), len(rows), "Строк готово")

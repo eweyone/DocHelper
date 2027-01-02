@@ -13,6 +13,25 @@ from .pdf_operations import PdfResult, merge_pdf, pdf_inputs, split_pdf
 from .progress import Progress, report
 
 
+def shared_formats(paths):
+    """Запрашиваем матрицу для каждого файла отдельно, включая наборы изображений."""
+    if not paths:
+        return ()
+    variants = [conversion.formats([p]) for p in paths]
+    return tuple(k for k in variants[0] if all(k in options for options in variants))
+
+
+def blocking_rows(paths):
+    """Группы с наименьшим числом исключений для доступных направлений. Ничего не удаляем."""
+    variants = [conversion.formats([p]) for p in paths]
+    targets = set().union(*variants)
+    if not targets:
+        return set(range(len(paths)))
+    missing = [{i for i, row in enumerate(variants) if kind not in row} for kind in targets]
+    smallest = min(map(len, missing))
+    return set().union(*(group for group in missing if len(group) == smallest))
+
+
 @dataclass(eq=False)
 class Output:
     result: conversion.Result
@@ -133,19 +152,24 @@ class Batch(AbstractContextManager):
 
     @property
     def common_formats(self):
-        rows = [job for job in self._jobs if job.operation == "convert"]
-        if not rows:
-            return ()
-        return tuple(k for k in rows[0].formats if all(k in row.formats for row in rows))
+        return shared_formats([job.paths[0] for job in self._jobs if job.operation == "convert"])
 
     def _editing(self):
         if self._started or self._closed:
             raise ReportError("Очередь уже запущена.")
 
-    def add(self, paths, kind=None, **options):
+    def add(self, paths, kind=None):
         self._editing()
-        rows = [Job((Path(path),), kind, options.copy()) for path in paths]
+        previous = next((job.kind for job in self._jobs if job.operation == "convert"), None)
+        rows = [Job((Path(path),), None) for path in paths]
+        options = shared_formats([j.paths[0] for j in self._jobs + rows if j.operation == "convert"])
+        if kind is not None and kind not in options:
+            raise ReportError("Этот формат недоступен для всего пакета.")
         self._jobs.extend(rows)
+        selected = kind or (previous if previous in options else None)
+        for job in self._jobs:
+            if job.operation == "convert":
+                job.kind = selected
         return rows
 
     def add_merge(self, paths):
@@ -178,14 +202,13 @@ class Batch(AbstractContextManager):
         paths.insert(new, paths.pop(old))
         row.paths = tuple(paths)
 
-    def choose(self, kind, row=None, **options):
+    def choose(self, kind):
         self._editing()
-        rows = [job for job in self._jobs if job.operation == "convert" and (row is None or row is job)]
-        if not rows or any(kind not in job.formats for job in rows):
+        if kind not in self.common_formats:
             raise ReportError("Выберите формат, доступный для всех выбранных файлов.")
-        for job in rows:
-            job.kind = kind
-            job.options = options.copy()
+        for job in self._jobs:
+            if job.operation == "convert":
+                job.kind = kind
 
     def cancel(self):
         self._cancel.set()
@@ -200,6 +223,9 @@ class Batch(AbstractContextManager):
 
     def run(self):
         self._editing()
+        kinds = {job.kind for job in self._jobs if job.operation == "convert"}
+        if kinds and (len(kinds) != 1 or not kinds.issubset(self.common_formats)):
+            raise ReportError("Для запуска нужен один общий формат всех файлов.")
         self._started = True
         for index, job in enumerate(self._jobs):
             if self._cancel.is_set():

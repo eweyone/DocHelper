@@ -81,6 +81,7 @@ def images_to_pdf(paths, target):
             box.setSize(size)
             box.moveCenter(painter.viewport().center())
             painter.drawImage(box, image)
+        report("Создание PDF", len(paths), len(paths), "Изображений готово")
 
 
 def simple_pdf(path, target, sheet, orientation, fit):
@@ -132,6 +133,7 @@ def pdf_text(path):
             lines.append(text.get_text_bounded().replace("\r\n", "\n"))
             text.close()
             page.close()
+            report("Извлечение текста", index+1, len(book), "Страниц готово")
     if not any(line.strip() for line in lines):
         raise ReportError("В PDF нет текстового слоя. Для скана выберите Word со страницами-картинками.")
     return "\n\n".join(lines)
@@ -151,6 +153,7 @@ def pdf_images(source, target, first, last, quality):
         else:
             save_image(QImage.fromData(doc.pages[n-1]), page, quality)
         pages.append(page)
+        report("Сохранение страниц", n-first+1, last-first+1, "Страниц готово")
     if len(pages) == 1:
         return pages[0]
     report("Упаковка изображений…")

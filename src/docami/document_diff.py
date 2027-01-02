@@ -385,7 +385,8 @@ def page_changes(first, second, mixed):
         def page_info(title, details, regions=areas, category=STRUCTURE, missing=None):
             return Change("page",(0,0),(0,0),Info(title,details,category),regions,missing)
         if n >= min(len(first.pages),len(second.pages)):
-            if mixed:
+            # Перевёрстка Word меняет разбивку текста. У непарного скана нет слов для сверки.
+            if mixed and not any(n+1 in doc.empty for doc in (first, second)):
                 continue
             yield page_info("Страница добавлена" if n >= len(first.pages) else "Страница удалена",
                             f"Страница {n+1}",missing=0 if n >= len(first.pages) else 1)

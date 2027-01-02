@@ -6,6 +6,7 @@ from PySide6.QtCore import Qt, QEvent, QObject
 from PySide6.QtWidgets import QComboBox, QFileDialog, QListWidget, QSpinBox, QWidget
 
 from .appearance import Switch
+from .batch_view import BatchPanel
 from .convert_text import sheet_names
 from .conversion import FORMATS, convert, formats
 from .document_menu import file_icon, FileName, FormatStrip
@@ -44,6 +45,14 @@ class Conversion(QObject):
         label(heading, "Конвертация документов", "title")
         beta_badge(heading)
         heading.addStretch()
+        self.single_mode = button(heading, "Один файл / фото в PDF", lambda: self.mode(False), "tab")
+        self.batch_mode = button(heading, "Пакетная обработка", lambda: self.mode(True), "tab")
+        self.batch = BatchPanel(window)
+        layout.addWidget(self.batch, 1)
+        self.single = QWidget()
+        layout.addWidget(self.single, 1)
+        layout = box(self.single)
+        self.mode(False)
         self.intro = label(layout, INTRO, "dropStatus", True)
         columns = row(layout, 18)
         layout.setStretchFactor(columns, 1)
@@ -131,6 +140,12 @@ class Conversion(QObject):
         window.installEventFilter(self)
         self.resize_options()
 
+    def mode(self, batch):
+        self.single_mode.setChecked(not batch)
+        self.batch_mode.setChecked(batch)
+        self.single.setVisible(not batch)
+        self.batch.setVisible(batch)
+
     def eventFilter(self, obj, event):
         if event.type() == QEvent.Resize:
             self.resize_options()
@@ -180,6 +195,10 @@ class Conversion(QObject):
 
     def pick(self, paths):
         options = formats(paths)
+        if len(paths) > 1 and not options:
+            self.mode(True)
+            self.batch.add(paths)
+            return
         if paths and (not options or len(paths)>150 or any(not p.is_file() for p in paths)):
             return self.window.error("Выберите DOC, DOCX, PDF, XLSX, CSV, TXT или до 150 изображений PNG и JPEG.")
         self.paths = paths

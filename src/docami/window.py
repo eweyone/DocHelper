@@ -5,6 +5,7 @@ from PySide6.QtWidgets import QLabel, QStackedWidget
 
 from . import ASSETS, NAME
 from .appearance import Appearance
+from .batch_view import BatchPanel
 from .conversion_view import Conversion, beta_badge
 from .document_view import DocumentComparison
 from .shell import BaseWindow
@@ -15,7 +16,7 @@ from .winter import Winter
 
 class Window(BaseWindow):
     name = NAME
-    stages = ("Главная", "Сравнение", "Конвертация", "Настройки")
+    stages = ("Главная", "Сравнение", "Конвертация", "Редактор PDF", "Настройки")
 
     def create_navigation(self, links):
         self.home = button(links, " Главная", lambda: self.go(0), "nav", "home")
@@ -26,7 +27,8 @@ class Window(BaseWindow):
         line.setContentsMargins(0, 0, 8, 0)
         line.addStretch()
         beta_badge(line, self.convert_link)
-        return self.home, self.compare_link, self.convert_link
+        self.pdf_link = button(links, " Редактор PDF", lambda: self.go(3), "nav", "doc")
+        return self.home, self.compare_link, self.convert_link, self.pdf_link
 
     def go(self, index):
         super().go(index)
@@ -46,16 +48,17 @@ class Window(BaseWindow):
         self.place_notice()
 
     def create_pages(self):
-        start = self.page()
+        start = self.page(pad=18)
         self.winter = Winter(start.parentWidget())
         label(start, "Главная", "title")
-        cards = row(start, 18)
+        cards = row(start, 12)
         for i, (key, title, caption) in enumerate((
                 ("compare", "Сравнение", "Сравните две версии документа и посмотрите, что изменилось."),
-                ("convert", "Конвертация", "Сохраните копию файла в другом формате.")), 1):
+                ("convert", "Конвертация", "Преобразуйте один файл или сразу несколько документов."),
+                ("pdf", "Редактор PDF", "Объедините файлы или разделите PDF по страницам и диапазонам.")), 1):
             tile = button(cards, "", lambda n=i: self.go(n), "toolCard")
             tile.setAccessibleName(title)
-            tile.setFixedSize(282, 265)
+            tile.setFixedSize(276, 265)
             content = box(tile, gap=0)
             # Фон иллюстрации оставляет видимой рамку кнопки по всему контуру.
             content.setContentsMargins(1, 1, 1, 1)
@@ -80,6 +83,8 @@ class Window(BaseWindow):
         label(start, "Файлы обрабатываются на этом компьютере.", "sub")
         self.document_comparison = DocumentComparison(self, self.page())
         self.conversion = Conversion(self, self.page(pad=18))
+        self.pdf_editor = BatchPanel(self, pdf=True)
+        self.page(pad=18).addWidget(self.pdf_editor, 1)
         settings = self.page(pad=18)
         label(settings, "Настройки", "title")
         tabs = row(settings, 18)
@@ -100,10 +105,11 @@ class Window(BaseWindow):
         self.appearance.choose(not self.appearance.dark)
 
     def open_settings(self, updates=False):
-        self.go(3)
+        self.go(4)
         self.look.setChecked(not updates)
         self.updates_tab.setChecked(updates)
         self.options.setCurrentIndex(int(updates))
 
     def active_work(self):
-        return bool(self.job or any(self.document_comparison.paths) or self.conversion.paths)
+        return bool(self.job or any(self.document_comparison.paths) or self.conversion.paths
+                    or self.conversion.batch.paths or self.pdf_editor.paths)

@@ -144,6 +144,12 @@ QPushButton#updateAvailable {min-height:36px}
 QLabel#betaBadge {color:#a34805;background:transparent;border:1px solid #d8791c;border-radius:3px;font-size:10px;font-weight:600}
 
 QFrame#header {background:#f6f6f6;border-bottom:1px solid #dcdde0}
+QLabel#pdfArt {background:#fceced}
+QScrollArea#pagePreview {background:#e6e7e9;border:1px solid #dcdde0}
+QTableWidget#batchTable {border:1px solid #dcdde0;border-radius:3px;selection-background-color:#e4f0ff;selection-color:#202328}
+QTableWidget#batchTable::item {padding:4px 8px}
+QTableWidget#batchTable QHeaderView::section {background:#f6f6f6;color:#565e67;font-size:13px;border-bottom:1px solid #dcdde0}
+QTableWidget#batchTable:focus, QLineEdit:focus {border:1px solid #175da6}
 QLabel#brand {font-size:16px;font-weight:600}
 QPushButton#nav {padding:0 12px;text-align:left;border:0;border-bottom:3px solid transparent;color:#565e67;border-radius:0;min-height:44px;font-weight:600;background:transparent}
 QPushButton#nav[beta="true"] {padding-right:53px}

@@ -53,7 +53,7 @@ def main():
     if smoke:
         if len(PUBLIC_KEY.read_bytes()) != 32:
             return 1
-        if window.pages.count() != 4 or window.pages.currentIndex() != 0:
+        if window.pages.count() != 5 or window.pages.currentIndex() != 0:
             return 1
         window.theme_button.click()
         window.theme_button.click()

@@ -55,6 +55,22 @@ def pdf(path, pages):
 
 
 class Documents(unittest.TestCase):
+    def test_unpaired_scan_in_mixed_comparison(self):
+        import pypdfium2 as reader
+        from docami.word_preview import word_pdf
+        docx = word(self.root/"a.docx", ["Hello"])
+        extra = self.root/"extra.pdf"
+        same = self.root/"same.pdf"
+        same.write_bytes(word_pdf(docx)[0])
+        with reader.PdfDocument(same) as base, reader.PdfDocument(pdf(self.root/"scan.pdf", [None])) as scan:
+            base.import_pages(scan)
+            base.save(extra)
+        self.assertFalse(compare_documents(docx, same)[1])
+        for pair, title in (((docx, extra), "Страница добавлена"), ((extra, docx), "Страница удалена")):
+            _, changes = compare_documents(*pair)
+            self.assertEqual([change.info.title for change in changes], [title])
+            self.assertIn("2", changes[0].info.details)
+
     def setUp(self):
         tmp = TemporaryDirectory(dir=ROOT/"output")
         self.addCleanup(tmp.cleanup)
@@ -120,7 +136,7 @@ class Documents(unittest.TestCase):
         window.resize(900,590)
         window.show()
         app.processEvents()
-        self.assertEqual(window.pages.count(), 4)
+        self.assertEqual(window.pages.count(), 5)
         window.compare_link.click()
         app.processEvents()
         self.assertTrue(window.compare_link.isChecked())

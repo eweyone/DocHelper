@@ -50,16 +50,30 @@ class BatchTests(unittest.TestCase):
         with self.assertRaises(ReportError):
             self.queue.run()
 
-    def test_options_bad_rows_and_later_success(self):
-        a, b = self.queue.add([self.table, self.text], "csv")
-        self.queue.choose("csv", a, sheet="Two")
+    def test_incompatible_inputs_block_the_whole_run_until_removed(self):
+        a, = self.queue.add([self.text], "docx")
+        b, = self.queue.add([self.table])
+        self.assertEqual(self.queue.common_formats, ("pdf",))
+        self.assertIsNone(a.kind)
+        with self.assertRaises(ReportError):
+            self.queue.run()
+        self.queue.choose("pdf")
+        c, = self.queue.add([self.pdf])
+        self.assertFalse(self.queue.common_formats)
+        with self.assertRaises(ReportError):
+            self.queue.run()
+        self.assertTrue(all(j.status == "pending" for j in self.queue.jobs))
+        self.queue.remove(c)
+        self.queue.choose("pdf")
+        self.assertEqual(self.queue.run(), {"ready": 2})
+        self.assertEqual([j.outputs[0].result.path.suffix for j in (a,b)], [".pdf",".pdf"])
+
+    def test_bad_rows_and_later_success(self):
         missing, bad = self.queue.add([self.root/"gone.txt", self.root/"bad.pdf"], "docx")
         bad.paths[0].write_bytes(b"not PDF")
         last, = self.queue.add([self.text], "docx")
-        self.assertIn("csv", b.problem)
-        self.assertEqual(self.queue.run(), {"ready": 2, "failed": 3})
-        self.assertTrue(all(j.error for j in (missing, b, bad)))
-        self.assertEqual(a.outputs[0].preview().content, [["second"]])
+        self.assertEqual(self.queue.run(), {"ready": 1, "failed": 2})
+        self.assertTrue(all(j.error for j in (missing, bad)))
         self.assertEqual(last.outputs[0].preview().content, "Test 123")
         self.assertEqual(last.progress.value[1:3], (1, 1))
         self.assertFalse(list(self.dest.iterdir()))
@@ -196,8 +210,7 @@ class BatchTests(unittest.TestCase):
         self.assertEqual(merged.outputs[0].preview().count, 3)
 
     def test_only_results_remain_until_close(self):
-        image, = self.queue.add([self.pdf], "jpg")
-        text, = self.queue.add([self.text], "docx")
+        image, text = self.queue.add([self.pdf, self.pdf], "jpg")
         self.assertEqual(self.queue.run(), {"ready": 2})
         for job in (image, text):
             output, = job.outputs

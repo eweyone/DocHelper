@@ -137,6 +137,48 @@ class ConversionTests(unittest.TestCase):
         self.assertEqual(read_page(result.path).content[1:],
                          [["А;Б", "1,50", "001"], ["Текст,\nещё", "2,50"], ["В", "0,00", "=1+2"]])
 
+    def test_decimal_csv_without_header(self):
+        for delimiter in (";", "\t"):
+            self.csv.write_text(f"1,50{delimiter}2,40\n-3,50{delimiter}4,40", encoding="utf-8")
+            self.assertEqual(read_page(self.convert([self.csv], "xlsx").path).content,
+                             [["1,50", "2,40"], ["-3,50", "4,40"]])
+        for data, row in [('1,2,3\n4,5,6', ["1","2","3"]), ('"1;2",3,4\n"5;6",7,8', ["1;2","3","4"])]:
+            self.csv.write_text(data, encoding="utf-8")
+            self.assertEqual(read_page(self.convert([self.csv], "xlsx").path).content[0], row)
+
+    def test_completed_progress(self):
+        for n in (2, 129):
+            self.txt.write_text("a\n"*(n-1)+"b", encoding="utf-8")
+            state = Progress("test")
+            state.track(lambda: self.convert([self.txt], "docx"))
+            self.assertEqual(state.value[1:3], (n, n))
+        chars = len(self.csv.read_text(encoding="utf-8-sig"))
+        for source, kind, n in [(self.pdf, "txt", 2), (self.xlsx, "csv", 3), (self.csv, "xlsx", chars)]:
+            state = Progress("test")
+            state.track(lambda: self.convert([source], kind))
+            self.assertEqual(state.value[1:3], (n, n))
+
+    def test_excel_time_before_date_and_elapsed_hours(self):
+        book(self.xlsx, {"Data": [{"A": 46386.5, "B": 1.5}]})
+        with ZipFile(self.xlsx) as z:
+            parts = {k: z.read(k) for k in z.namelist()}
+        key = "xl/worksheets/sheet1.xml"
+        parts[key] = parts[key].replace(b'r="A1"', b'r="A1" s="1"').replace(b'r="B1"', b'r="B1" s="2"')
+        parts["xl/styles.xml"] = (b'<styleSheet><numFmts><numFmt numFmtId="164" formatCode="hh:mm dd.mm.yyyy"/>'
+                                  b'<numFmt numFmtId="165" formatCode="[h]:mm:ss"/></numFmts>'
+                                  b'<cellXfs><xf/><xf numFmtId="164"/><xf numFmtId="165"/></cellXfs></styleSheet>')
+        with ZipFile(self.xlsx, "w") as z:
+            for name, data in parts.items():
+                z.writestr(name, data)
+        for kind, delim in (("txt", "\t"), ("csv", ";")):
+            for displayed, values in ((True, ["12:00 30.12.2026", "36:00:00"]), (False, ["46386,5", "1,5"])):
+                path = self.convert([self.xlsx], kind, displayed=displayed).path
+                self.assertEqual(path.read_text(encoding="utf-8-sig").strip().split(delim), values)
+        with pdf.PdfDocument(self.convert([self.xlsx], "pdf").path) as doc:
+            text = doc[0].get_textpage().get_text_bounded()
+            self.assertIn("12:00 30.12.2026", text)
+            self.assertIn("36:00:00", text)
+
     def test_hidden_sheets_never_exported(self):
         for state in ("hidden", "veryHidden"):
             book(self.xlsx, {"Архив": [{"A": "Скрыто"}], "Итог": [{"A": "Видно"}]}, {"Архив": state})

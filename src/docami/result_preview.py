@@ -8,7 +8,7 @@ from zipfile import ZipFile
 
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor, QImage, QPixmap
-from PySide6.QtWidgets import (QAbstractItemView, QDialog, QFileDialog, QLabel, QPlainTextEdit, QScrollArea,
+from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QDialog, QFileDialog, QLabel, QPlainTextEdit, QScrollArea,
                                QTableWidget, QTableWidgetItem, QSizePolicy)
 
 from . import NAME
@@ -116,6 +116,7 @@ class PreviewDialog(QDialog):
         self.picture = None
         if isinstance(page.content, QImage):
             self.view = QScrollArea()
+            self.view.setObjectName("pagePreview")
             self.view.setAlignment(Qt.AlignCenter)
             self.picture = QLabel()
             self.picture.setAlignment(Qt.AlignCenter)
@@ -159,12 +160,21 @@ class PreviewDialog(QDialog):
             item.setVisible(page.count > 1)
         self.prev.setAccessibleName("Предыдущая страница")
         self.next.setAccessibleName("Следующая страница")
+        self.page_list = None
+        if complete is None and page.count > 1:
+            self.page_list = QComboBox()
+            self.page_list.setAccessibleName("Номер страницы")
+            self.page_list.addItems([str(n) for n in range(1, page.count+1)])
+            self.page_list.currentIndexChanged.connect(lambda n: self.move(n-self.index))
+            controls.addWidget(self.page_list)
         self.zoom = button(controls, "100 %", self.toggle, "link")
         self.zoom.setVisible(bool(self.picture))
         self.actual = False
         controls.addStretch()
         self.back = button(controls, "Назад", self.reject, "link")
         self.save = button(controls, "Сохранить", self.choose_destination, "primary")
+        if complete is None:
+            self.save.hide()
         for item in self.findChildren(type(self.save)):
             item.setAutoDefault(False)
         self.show_page(page, 0)
@@ -211,6 +221,8 @@ class PreviewDialog(QDialog):
 
     def show_page(self, page, index):
         self.index = index
+        if self.page_list is not None:
+            self.page_list.setCurrentIndex(index)
         self.info.setText(page.caption)
         self.counter.setText(f"{index+1} из {page.count}")
         self.prev.setEnabled(index > 0)
@@ -221,7 +233,7 @@ class PreviewDialog(QDialog):
             self.view.verticalScrollBar().setValue(0)
 
     def move(self, delta):
-        if self.host.job:
+        if self.host.job or not delta:
             return
         index = self.index + delta
         path = self.output.path
@@ -233,6 +245,8 @@ class PreviewDialog(QDialog):
     def finish(self, failed):
         self.loading.hide()
         self.setEnabled(True)
+        if failed and self.page_list is not None:
+            self.page_list.setCurrentIndex(self.index)
 
     def reject(self):
         if not self.host.job:

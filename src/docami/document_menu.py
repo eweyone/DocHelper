@@ -82,6 +82,7 @@ class FormatStrip(QWidget):
         self.icons = {}
         self.buttons = {}
         self.active = set(names)
+        self.reasons = {}
         if selectable:
             self.group = QButtonGroup(self)
             self.setFixedHeight(100)
@@ -118,8 +119,9 @@ class FormatStrip(QWidget):
                     item.setAttribute(Qt.WA_TransparentForMouseEvents)
             self.icons[ext] = art, caption
 
-    def display(self, options):
+    def display(self, options, reasons=None):
         self.active = set(options)
+        self.reasons = reasons or {}
         self.refresh()
 
     def resizeEvent(self, event):
@@ -133,7 +135,11 @@ class FormatStrip(QWidget):
             if ext in self.buttons:
                 self.buttons[ext].setEnabled(enabled)
             art.setPixmap(file_icon(ext, size, enabled))
-            art.setToolTip(caption.text() + ("" if enabled else " · недоступно"))
+            tip = caption.text() + ("" if enabled else " · недоступно")
+            if not enabled and ext in self.reasons:
+                tip += "\n" + self.reasons[ext]
+            art.setToolTip(tip)
+            art.setAccessibleDescription(tip)
             caption.setEnabled(enabled)
 
 
