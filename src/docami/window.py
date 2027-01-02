@@ -1,10 +1,11 @@
-"""Стартовая страница, дерево документов и настройки."""
+"""Стартовая страница, прямые вкладки и настройки."""
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QIcon
-from PySide6.QtWidgets import QLabel, QStackedWidget
+from PySide6.QtWidgets import QDialog, QScrollArea, QLabel, QStackedWidget
 
 from . import ASSETS, NAME
 from .appearance import Appearance
+from .pdf_editor import PdfEditor
 from .conversion_view import Conversion, beta_badge
 from .document_view import DocumentComparison
 from .shell import BaseWindow
@@ -15,42 +16,23 @@ from .winter import Winter
 
 class Window(BaseWindow):
     name = NAME
-    stages = ("Главная", "Сравнение", "Конвертация", "Настройки")
-    sections = (0, 2, 3, 4)
+    stages = ("Главная", "Сравнение", "Конвертация", "Редактор PDF")
 
     def create_navigation(self, links):
-        self.home = button(links, "  Главная", lambda: self.go(0), "nav", "home")
-        self.documents = button(links, "  Документы", self.expand, "nav", "doc")
-        self.documents.setProperty("tree", True)
-        line = box(self.documents, horizontal=True)
+        self.home = button(links, " Главная", lambda: self.go(0), "nav", "home")
+        self.compare_link = button(links, " Сравнение", lambda: self.go(1), "nav", "compare")
+        self.convert_link = button(links, " Конвертация", lambda: self.go(2), "nav", "convert")
+        self.convert_link.setProperty("beta", True)
+        line = box(self.convert_link, horizontal=True, gap=0)
         line.setContentsMargins(0, 0, 8, 0)
         line.addStretch()
-        self.caret = label(line, "")
-        self.caret.setAttribute(Qt.WA_TransparentForMouseEvents)
-        self.compare_link = button(links, "  Сравнение", lambda: self.go(1), "nav", "compare")
-        self.convert_link = button(links, "  Конвертация", lambda: self.go(2), "nav", "convert")
-        line = box(self.convert_link, horizontal=True, gap=0)
-        line.setContentsMargins(0, 0, 7, 0)
-        line.addStretch()
         beta_badge(line, self.convert_link)
-        for item in (self.compare_link, self.convert_link):
-            item.setProperty("nested", True)
-        self.expand()
-        return self.home, self.documents, self.compare_link, self.convert_link
-
-    def expand(self):
-        opened = self.documents.isChecked()
-        for item in (self.compare_link, self.convert_link):
-            item.setVisible(opened)
-        color = "#aeaeae" if self.property("dark") else "#586780"
-        self.caret.setPixmap(icon("down" if opened else "right", color).pixmap(16, 16))
-        self.documents.setAccessibleDescription("Свернуть" if opened else "Развернуть")
+        self.pdf_link = button(links, " Редактор PDF", lambda: self.go(3), "nav", "doc")
+        return self.home, self.compare_link, self.convert_link, self.pdf_link
 
     def go(self, index):
-        opened = self.documents.isChecked() or index in (1, 2)
+        self.settings_dialog.close()
         super().go(index)
-        self.documents.setChecked(opened)
-        self.expand()
         self.place_notice()
 
     def place_notice(self):
@@ -58,27 +40,27 @@ class Window(BaseWindow):
         if not notice:
             return
         notice.move(self.width()-notice.width()-20, 20)
-        # На рабочих страницах действия занимают правый край заголовка.
-        reserve = not notice.isHidden() and self.pages.currentIndex() in (1, 2)
-        self.pages.setContentsMargins(0, notice.height()+16 if reserve else 0, 0, 0)
+        # Уведомление не должно перекрывать действия шапки.
+        reserve = 0 if notice.isHidden() else notice.height() + 28
+        self.centralWidget().layout().setContentsMargins(0, reserve, 0, 0)
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
         self.place_notice()
 
     def create_pages(self):
-        start = self.page()
+        self.setAttribute(Qt.WA_DeleteOnClose)
+        start = self.page(pad=18)
         self.winter = Winter(start.parentWidget())
         label(start, "Главная", "title")
-        start.addSpacing(12)
-        label(start, "Документы", "heading")
-        cards = row(start, 18)
+        cards = row(start, 12)
         for i, (key, title, caption) in enumerate((
                 ("compare", "Сравнение", "Сравните две версии документа и посмотрите, что изменилось."),
-                ("convert", "Конвертация", "Сохраните копию файла в другом формате.")), 1):
+                ("convert", "Конвертация", "Преобразуйте один файл или сразу несколько документов."),
+                ("pdf", "Редактор PDF", "Соберите PDF из страниц и фото или разделите его на части.")), 1):
             tile = button(cards, "", lambda n=i: self.go(n), "toolCard")
             tile.setAccessibleName(title)
-            tile.setFixedSize(282, 265)
+            tile.setFixedSize(276, 265)
             content = box(tile, gap=0)
             # Фон иллюстрации оставляет видимой рамку кнопки по всему контуру.
             content.setContentsMargins(1, 1, 1, 1)
@@ -102,8 +84,15 @@ class Window(BaseWindow):
         start.addStretch()
         label(start, "Файлы обрабатываются на этом компьютере.", "sub")
         self.document_comparison = DocumentComparison(self, self.page())
-        self.conversion = Conversion(self, self.page())
-        settings = self.page()
+        self.conversion = Conversion(self, self.page(pad=14))
+        self.pdf_editor = PdfEditor(self)
+        self.page(pad=10).addWidget(self.pdf_editor, 1)
+        dialog = self.settings_dialog = QDialog(self)
+        dialog.setWindowTitle("Настройки Docami")
+        dialog.setModal(True)
+        dialog.resize(600, 428)
+        dialog.finished.connect(lambda: self.settings_button.setChecked(False))
+        settings = box(dialog, pad=18)
         label(settings, "Настройки", "title")
         tabs = row(settings, 18)
         self.look = button(tabs, "  Внешний вид", self.open_settings, "tab", "pc")
@@ -114,7 +103,13 @@ class Window(BaseWindow):
         self.appearance = Appearance(self)
         self.update_page = UpdatePage(self.updates)
         self.options.addWidget(self.appearance)
-        self.options.addWidget(self.update_page)
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setWidget(self.update_page)
+        self.options.addWidget(scroll)
+        footer = row(settings)
+        footer.addStretch()
+        button(footer, "Закрыть", dialog.accept, "primary")
 
     def init_theme(self):
         self.appearance.apply(self.appearance.dark)
@@ -123,10 +118,12 @@ class Window(BaseWindow):
         self.appearance.choose(not self.appearance.dark)
 
     def open_settings(self, updates=False):
-        self.go(3)
+        self.settings_button.setChecked(True)
         self.look.setChecked(not updates)
         self.updates_tab.setChecked(updates)
         self.options.setCurrentIndex(int(updates))
+        self.settings_dialog.open()
 
     def active_work(self):
-        return bool(self.job or any(self.document_comparison.paths) or self.conversion.paths)
+        return bool(self.job or any(self.document_comparison.paths) or self.conversion.paths
+                    or self.conversion.batch.paths or self.pdf_editor.composer.sources or self.pdf_editor.parts.paths)

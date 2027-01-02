@@ -52,29 +52,33 @@ class BaseWindow(QMainWindow):
         self.job = None
         central = QWidget()
         self.setCentralWidget(central)
-        layout = box(central, True, gap=0)
-        rail = QFrame()
-        rail.setObjectName("rail")
-        self.rail = rail
-        rail.setFixedWidth(210)
-        layout.addWidget(rail)
-        links = box(rail, pad=13, gap=6)
-        top = row(links, 9)
-        top.setContentsMargins(10,11,0,20)
-        label(top, "").setPixmap(self.windowIcon().pixmap(36,36))
-        label(top, self.name.replace(" ", "\n"), "heading", weight=1)
-        self.theme_button = button(top, "", self.toggle_theme, "theme")
-        self.theme_button.setFixedSize(32, 32)
+        layout = box(central, gap=0)
+        header = QFrame()
+        header.setObjectName("header")
+        header.setFixedHeight(48)
+        layout.addWidget(header)
+        links = box(header, horizontal=True, gap=4)
+        links.setContentsMargins(14, 0, 12, 0)
+        label(links, "").setPixmap(self.windowIcon().pixmap(28, 28))
+        label(links, self.name, "brand")
+        links.addSpacing(14)
         self.navigation = self.create_navigation(links)
-        links.addStretch()
-        self.errors_button = button(links, "  Журнал ошибок", self.show_errors, "railAction", "alert")
-        settings = row(links, 2)
-        self.settings_button = button(settings, "  Настройки", self.open_settings, "nav", "gear", 1)
-        self.navigation += (self.settings_button,)
-        self.updates = Updates(self, settings)
-        self.version_button = button(links, "Версия " + __version__ + "   ›", self.show_history, "version")
+        links.addStretch(1)
+        self.version_button = button(links, __version__, self.show_history, "version")
         self.version_button.setToolTip("История изменений")
         self.version_button.setAccessibleName("История изменений. Версия " + __version__)
+        self.errors_button = button(links, "", self.show_errors, "headerAction", "alert")
+        self.theme_button = button(links, "", self.toggle_theme, "theme")
+        self.settings_button = button(links, "", self.open_settings, "headerAction", "gear")
+        self.settings_button.setCheckable(True)
+        for item, caption in ((self.errors_button, "Журнал ошибок"),
+                              (self.theme_button, "Сменить тему"),
+                              (self.settings_button, "Настройки")):
+            item.setFixedSize(34, 34)
+            item.setAccessibleName(caption)
+            item.setToolTip(caption)
+        self.navigation += (self.settings_button,)
+        self.updates = Updates(self, links)
         self.pages = QStackedWidget()
         layout.addWidget(self.pages, 1)
         self.create_pages()
@@ -117,17 +121,18 @@ class BaseWindow(QMainWindow):
 
     def go(self, index):
         for i, item in enumerate(self.navigation):
-            item.setChecked(self.sections[index] == i)
+            item.setChecked(index == i)
         self.pages.setCurrentIndex(index)
         self.pages.currentWidget().verticalScrollBar().setValue(0)
 
-    def run(self, work, done, finish, progress=None):
+    def run(self, work, done, finish, progress=None, *, lock_pages=True):
         if self.job:
             return
         self.job = Job((lambda: progress.track(work)) if progress else work)
         self.on_done = done
         self.on_finish = finish
-        self.pages.setEnabled(False)
+        if lock_pages:
+            self.pages.setEnabled(False)
         for item in self.navigation:
             item.setEnabled(False)
         self.errors_button.setEnabled(False)
@@ -209,8 +214,19 @@ class BaseWindow(QMainWindow):
         if self.job:
             event.ignore()
             return
+        for renderer in (self.pdf_editor.composer.renderer, self.pdf_editor.parts.renderer):
+            if renderer.job:
+                event.ignore()
+                if not renderer.stopping:
+                    self.setEnabled(False)
+                    renderer.stopping = True
+                    renderer.reset()
+                    renderer.idle.connect(self.close)
+                return
         self.updates.on_close()
         self.document_comparison.clear_export()
         self.conversion.invalidate()
+        self.conversion.batch.dispose()
+        self.pdf_editor.dispose()
         self.work.cleanup()
         super().closeEvent(event)

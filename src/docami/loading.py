@@ -41,7 +41,7 @@ class Skeleton(QWidget):
             x = self.clock.elapsed() % 1600 / 1600 * (self.width() + span) - span
             brush = QLinearGradient(x, 0, x + span, span * .12)
             self.dark = self.window().property("dark")
-            base, shine = ("#363636", "#505050") if self.dark else ("#dce4f4", "#f1f5ff")
+            base, shine = ("#363636", "#505050") if self.dark else ("#dcdde0", "#f6f6f6")
             for pos, color in ((0, base), (.5, shine), (1, base)):
                 brush.setColorAt(pos, QColor(color))
             p.setBrush(brush)
@@ -83,14 +83,14 @@ class Meter(Skeleton):
             description += f" · {100*done//total} %"
         if self.accessibleName() != description:
             self.setAccessibleName(description)
-        accent = QColor("#efefef" if self.dark else "#405bd0")
+        accent = QColor("#95bfff" if self.dark else "#175da6")
         p.save()
-        p.setPen(QColor("#d4d4d4" if self.dark else "#52637d"))
+        p.setPen(QColor("#d4d4d4" if self.dark else "#565e67"))
         p.drawText(0, 38, width, 19, Qt.AlignVCenter, detail)
         font = p.font()
         font.setWeight(font.Weight.DemiBold)
         p.setFont(font)
-        p.setPen(QColor("#f0f0f0" if self.dark else "#19243b"))
+        p.setPen(QColor("#f0f0f0" if self.dark else "#202328"))
         p.drawText(0, 0, width-54, 21, Qt.AlignVCenter, p.fontMetrics().elidedText(title, Qt.ElideRight, width-54))
         if total:
             p.setPen(accent)
@@ -127,28 +127,25 @@ class ComparisonSkeleton(Skeleton):
 
     def draw(self, p):
         page = self.page
-        background = QColor("#1e1e1e" if self.dark else "#f4f6fb")
-        for button in (page.results, page.export, page.reset, page.start):
+        background = QColor("#252627" if self.dark else "#ffffff")
+        for button in (page.results, page.export, page.reset, page.start, page.show_list):
             if button.isVisible():
                 rect = button.geometry()
                 p.fillRect(rect, background)
                 block(p, rect.x(), rect.y(), rect.width(), rect.height(), 8)
 
-        # Имена документов остаются видимыми. Индикатор занимает место фильтров.
-        p.fillRect(page.tools.geometry(), background)
-        for widget in (page.prev, page.counter, page.next, page.kind, page.sync, page.scale):
-            rect = widget.geometry()
-            if widget in (page.counter, page.kind):
-                block(p, rect.x(), rect.center().y()-5, min(rect.width(), 160), 11)
-            else:
-                block(p, rect.x(), rect.y(), rect.width(), rect.height(), 7)
-
+        # Сохраняем имена и формат. Прогресс занимает место нижней строки.
+        tools = page.tools.geometry()
+        p.fillRect(tools, background)
+        self.meter.setGeometry(tools.x(), tools.y(), tools.width(), 58)
         bar = page.bar
-        p.save()
-        p.setBrush(QColor("#252525" if self.dark else "white"))
-        block(p, bar.x()+2, bar.y()+2, bar.width()-4, bar.height()-4, 10)
-        p.restore()
-        self.meter.setGeometry(bar.x()+14, bar.geometry().center().y()-29, bar.width()-28, 58)
+        if bar.isVisible():
+            p.fillRect(bar.geometry(), background)
+            block(p, bar.x()+12, bar.y()+12, 96, 14)
+            block(p, bar.x()+12, bar.y()+44, bar.width()-24, 30)
+            for y in range(bar.y()+98, bar.geometry().bottom()-42, 58):
+                block(p, bar.x()+12, y, 105, 10)
+                block(p, bar.x()+12, y+20, bar.width()-45, 12)
 
         for side, (detail, view) in enumerate(zip(page.details, page.views)):
             block(p, detail.x()+10, detail.geometry().center().y()-5, detail.width()*.56, 10)
@@ -164,7 +161,7 @@ class ComparisonSkeleton(Skeleton):
             p.restore()
 
     def document(self, p, w, h, side):
-        p.fillRect(0, 0, w, h, QColor("#303030" if self.dark else "#e4e9f2"))
+        p.fillRect(0, 0, w, h, QColor("#303030" if self.dark else "#e6e7e9"))
         p.fillRect(1, 1, w-10, h, QColor("#252525" if self.dark else "white"))
         margin = round(w*.09)
         width = w-2*margin-10

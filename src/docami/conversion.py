@@ -13,6 +13,7 @@ from PySide6.QtCore import Qt, QSizeF
 from PySide6.QtGui import QImage, QImageReader, QPageLayout, QPainter, QPdfWriter, QTextDocument
 
 from . import ROOT, NAME, office
+from .pdf_runtime import pdf_lock, serialized
 from .convert_text import csv_to_excel, export_sheet, sheet_names, sheets, text_from_word, text_to_word
 from .document_diff import read_document
 from .files import ReportError
@@ -46,11 +47,14 @@ def formats(paths):
 
 def load_image(path):
     reader = QImageReader(str(path))
-    reader.setAutoTransform(True)
-    size = reader.size()
-    if not size.isValid() or size.width()*size.height() > 40000000:
-        raise ReportError("Проверьте изображение. Допустимо до 40 мегапикселей.")
-    image = reader.read()
+    try:
+        reader.setAutoTransform(True)
+        size = reader.size()
+        if not size.isValid() or size.width()*size.height() > 40000000:
+            raise ReportError("Проверьте изображение. Допустимо до 40 мегапикселей.")
+        image = reader.read()
+    finally:
+        del reader
     if image.isNull():
         raise ReportError("Не удалось прочитать изображение.")
     return image
@@ -81,6 +85,7 @@ def images_to_pdf(paths, target):
             box.setSize(size)
             box.moveCenter(painter.viewport().center())
             painter.drawImage(box, image)
+        report("Создание PDF", len(paths), len(paths), "Изображений готово")
 
 
 def simple_pdf(path, target, sheet, orientation, fit):
@@ -118,6 +123,7 @@ def simple_pdf(path, target, sheet, orientation, fit):
     doc.print_(writer)
 
 
+@serialized
 def pdf_text(path):
     import pypdfium2 as pdf
     lines = []
@@ -132,6 +138,7 @@ def pdf_text(path):
             lines.append(text.get_text_bounded().replace("\r\n", "\n"))
             text.close()
             page.close()
+            report("Извлечение текста", index+1, len(book), "Страниц готово")
     if not any(line.strip() for line in lines):
         raise ReportError("В PDF нет текстового слоя. Для скана выберите Word со страницами-картинками.")
     return "\n\n".join(lines)
@@ -151,6 +158,7 @@ def pdf_images(source, target, first, last, quality):
         else:
             save_image(QImage.fromData(doc.pages[n-1]), page, quality)
         pages.append(page)
+        report("Сохранение страниц", n-first+1, last-first+1, "Страниц готово")
     if len(pages) == 1:
         return pages[0]
     report("Упаковка изображений…")
@@ -199,7 +207,7 @@ def export_pdf(source, copies, target, sheet, orientation, fit):
         images_to_pdf(copies, target)
     else:
         simple_pdf(source, target, None, 0, False)
-    with pdf.PdfDocument(target) as book:
+    with pdf_lock, pdf.PdfDocument(target) as book:
         if not len(book):
             raise ReportError("Не удалось сформировать PDF.")
     return Result(target, engine or NAME)

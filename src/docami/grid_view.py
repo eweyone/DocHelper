@@ -259,6 +259,7 @@ class ParallelView:
             suffix = ("  +","  −")[sheet.missing] if sheet.missing is not None else f"  ·  {count}"
             self.tabs.setTabText(i,sheet.name.replace("&","&&")+suffix)
             self.tabs.setTabToolTip(i,f"{sheet.name} · показано {count} из {len(sheet.changes)}")
+        p.bar.refresh()
         p.prev.setEnabled(bool(p.changes))
         p.next.setEnabled(bool(p.changes))
         if p.changes:
@@ -277,6 +278,7 @@ class ParallelView:
             return
         self.display(tab)
         p = self.page
+        p.bar.select(-1)
         p.index = self.first[tab] - 1
         p.counter.setText(f"Всего: {len(p.changes)}")
         sheet = self.result.sheets[tab]
@@ -342,6 +344,7 @@ class ParallelView:
         if tab != self.tab:
             self.display(tab)
         p.index = index
+        p.bar.select(index)
         p.counter.setText(f"{index+1} из {len(p.changes)}")
         sheet = self.result.sheets[tab]
         kind, details, _ = sheet.changes[pos]
@@ -408,6 +411,7 @@ class ParallelView:
         if index is not None:
             self.move(index)
         else:
+            self.page.bar.select(-1)
             self.focus(pos)
             if self.result.sheets[self.tab].changes:
                 self.page.kind.setText("Просмотр")

@@ -5,6 +5,7 @@ import unittest
 from unittest.mock import patch
 from zipfile import ZipFile
 from xml.etree import ElementTree as ET
+from xml.sax.saxutils import quoteattr
 
 import pypdfium2 as pdf
 from PySide6.QtCore import Qt
@@ -120,7 +121,7 @@ class ConversionTests(unittest.TestCase):
         page.pick([path])
         wait(window)
         self.assertEqual(page.sheet.count(), 3)
-        page.choices["csv"][0].click()
+        page.examples.buttons[".csv"].click()
         self.assertEqual(page.sheet.currentData(), "Один")
         self.assertFalse(page.orientation.isVisible())
 
@@ -136,6 +137,76 @@ class ConversionTests(unittest.TestCase):
         result = self.convert([self.csv], "xlsx")
         self.assertEqual(read_page(result.path).content[1:],
                          [["А;Б", "1,50", "001"], ["Текст,\nещё", "2,50"], ["В", "0,00", "=1+2"]])
+
+    def test_decimal_csv_without_header(self):
+        for delimiter in (";", "\t"):
+            self.csv.write_text(f"1,50{delimiter}2,40\n-3,50{delimiter}4,40", encoding="utf-8")
+            self.assertEqual(read_page(self.convert([self.csv], "xlsx").path).content,
+                             [["1,50", "2,40"], ["-3,50", "4,40"]])
+        for data, row in [('1,2,3\n4,5,6', ["1","2","3"]), ('"1;2",3,4\n"5;6",7,8', ["1;2","3","4"])]:
+            self.csv.write_text(data, encoding="utf-8")
+            self.assertEqual(read_page(self.convert([self.csv], "xlsx").path).content[0], row)
+
+    def test_completed_progress(self):
+        for n in (2, 129):
+            self.txt.write_text("a\n"*(n-1)+"b", encoding="utf-8")
+            state = Progress("test")
+            state.track(lambda: self.convert([self.txt], "docx"))
+            self.assertEqual(state.value[1:3], (n, n))
+        chars = len(self.csv.read_text(encoding="utf-8-sig"))
+        for source, kind, n in [(self.pdf, "txt", 2), (self.xlsx, "csv", 3), (self.csv, "xlsx", chars)]:
+            state = Progress("test")
+            state.track(lambda: self.convert([source], kind))
+            self.assertEqual(state.value[1:3], (n, n))
+
+    def time_book(self, a, b, first, second):
+        book(self.xlsx, {"Data": [{"A": a, "B": b}]})
+        with ZipFile(self.xlsx) as z:
+            parts = {k: z.read(k) for k in z.namelist()}
+        key = "xl/worksheets/sheet1.xml"
+        parts[key] = parts[key].replace(b'r="A1"', b'r="A1" s="1"').replace(b'r="B1"', b'r="B1" s="2"')
+        parts["xl/styles.xml"] = (
+            f'<styleSheet><numFmts><numFmt numFmtId="164" formatCode={quoteattr(first)}/>'
+            f'<numFmt numFmtId="165" formatCode={quoteattr(second)}/></numFmts>'
+            '<cellXfs><xf/><xf numFmtId="164"/><xf numFmtId="165"/></cellXfs></styleSheet>')
+        with ZipFile(self.xlsx, "w") as z:
+            for name, data in parts.items():
+                z.writestr(name, data)
+
+    def test_excel_time_before_date_and_elapsed_hours(self):
+        self.time_book(46386.5, 1.5, "hh:mm dd.mm.yyyy", "[h]:mm:ss")
+        for kind, delim in (("txt", "\t"), ("csv", ";")):
+            for displayed, values in ((True, ["12:00 30.12.2026", "36:00:00"]), (False, ["46386,5", "1,5"])):
+                path = self.convert([self.xlsx], kind, displayed=displayed).path
+                self.assertEqual(path.read_text(encoding="utf-8-sig").strip().split(delim), values)
+        with pdf.PdfDocument(self.convert([self.xlsx], "pdf").path) as doc:
+            text = doc[0].get_textpage().get_text_bounded()
+            self.assertIn("12:00 30.12.2026", text)
+            self.assertIn("36:00:00", text)
+
+    def test_excel_time_literals_and_fractional_seconds(self):
+        self.time_book(0.520833333, 0.0007291667, 'hh"h"mm', "mm:ss.000")
+        for kind, delim in (("txt", "\t"), ("csv", ";")):
+            path = self.convert([self.xlsx], kind).path
+            self.assertEqual(path.read_text(encoding="utf-8-sig").strip().split(delim), ["12h30", "01:03,000"])
+        with pdf.PdfDocument(self.convert([self.xlsx], "pdf").path) as doc:
+            text = doc[0].get_textpage().get_text_bounded()
+            self.assertIn("12h30", text)
+            self.assertIn("01:03,000", text)
+
+    def test_excel_time_rounding_and_unknown_formats(self):
+        from decimal import Decimal
+        from docami.excel_styles import formatted
+        for mask, value, expected in (('hh"H"mm', "0.520833333", "12H30"),
+                                      ("mm:ss.000", "0.0007291667", "01:03,000"),
+                                      ("mm:ss.000", "0.00069444444", "01:00,000"),
+                                      ("hh:mm:ss.000", "0.50000125", "12:00:00,108"),
+                                      ("h:mm:ss AM/PM", "0.7813078704", "6:45:05 PM"),
+                                      ("mm:ss.0000", "0.125", "0,125"),
+                                      ("hh:mm:ss.##", "0.125", "0,125"),
+                                      ("[m]:ss", "2.5", "2,5")):
+            with self.subTest(mask=mask):
+                self.assertEqual(formatted(Decimal(value), mask), expected)
 
     def test_hidden_sheets_never_exported(self):
         for state in ("hidden", "veryHidden"):
@@ -299,7 +370,7 @@ class ConversionTests(unittest.TestCase):
         window.convert_link.click()
         page = window.conversion
         drop(page.drop, [self.txt])
-        page.choices["pdf"][0].click()
+        page.examples.buttons[".pdf"].click()
         dest = self.txt.with_suffix(".pdf")
         with patch.object(QFileDialog, "getSaveFileName", side_effect=[("", ""), (str(dest), "")]) as ask:
             page.action.click()
@@ -366,11 +437,10 @@ class ConversionTests(unittest.TestCase):
         self.addCleanup(window.close)
         window.resize(900, 590)
         window.show()
-        window.documents.click()
         badge = window.convert_link.findChild(QLabel, "betaBadge")
         self.assertEqual(badge.text(), "Beta")
         self.assertEqual(window.convert_link.toolTip(), "Возможна нестабильная работа")
-        self.assertEqual(len(window.findChildren(QLabel, "betaBadge")), 3)
+        self.assertEqual(len(window.findChildren(QLabel, "betaBadge")), 2)
         QTest.mouseClick(window.convert_link, Qt.LeftButton, pos=badge.geometry().center())
         self.assertEqual(window.pages.currentIndex(), 2)
         page = window.conversion
@@ -385,7 +455,7 @@ class ConversionTests(unittest.TestCase):
             self.assertGreaterEqual(badge.x() - window.convert_link.fontMetrics().horizontalAdvance(
                 window.convert_link.text()) - window.convert_link.iconSize().width() - 26, 4)
             for paths in ([self.docx], [self.txt], [self.csv], [self.pdf], [self.xlsx],
-                          *([photo] for photo in photos), photos, []):
+                          *([photo] for photo in photos), []):
                 page.pick(paths)
                 wait(window)
                 active = {{"editable": ".docx", "jpg": ".jpeg"}.get(k, "."+k)
@@ -403,19 +473,27 @@ class ConversionTests(unittest.TestCase):
         self.addCleanup(window.close)
         window.show()
         self.assertEqual(window.pages.currentIndex(), 0)
-        self.assertFalse(window.compare_link.isVisible())
-        self.assertTrue(window.appearance.auto.isChecked())
-        window.documents.click()
+        self.assertTrue(window.compare_link.isVisible())
+        self.assertTrue(window.convert_link.isVisible())
+        self.assertEqual(window.compare_link.y(), window.convert_link.y())
+        self.assertLess(window.home.x(), window.compare_link.x())
+        self.assertLess(window.compare_link.x(), window.convert_link.x())
+        self.assertFalse(hasattr(window, "documents"))
+        self.assertTrue(window.appearance.system)
+        window.resize(1600, 900)
+        QApplication.processEvents()
+        badge = window.convert_link.findChild(QLabel, "betaBadge")
+        self.assertLess(badge.x(), 170)
         self.assertTrue(window.compare_link.isVisible())
         window.convert_link.click()
-        window.documents.click()
+        self.assertTrue(window.convert_link.isChecked())
         self.assertEqual(window.pages.currentIndex(), 2)
         original = window.appearance.dark
         window.theme_button.click()
         QTest.qWait(350)
         self.assertIsNone(window.appearance.cover)
         self.assertNotEqual(original, window.appearance.dark)
-        self.assertFalse(window.appearance.auto.isChecked())
+        self.assertFalse(window.appearance.system)
         window.settings_button.click()
         self.assertTrue(window.appearance.isVisible())
         window.settings.sync()
@@ -423,7 +501,7 @@ class ConversionTests(unittest.TestCase):
         self.addCleanup(other.close)
         self.assertEqual(other.appearance.dark, not original)
         self.assertFalse(other.appearance.system)
-        window.appearance.auto.click()
+        window.appearance.selector.setCurrentIndex(0)
         window.appearance.follow(Qt.ColorScheme.Dark)
         self.assertTrue(window.appearance.dark)
         window.appearance.follow(Qt.ColorScheme.Light)

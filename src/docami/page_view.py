@@ -175,7 +175,7 @@ class Preview(QGraphicsView):
         painter.restore()
 
     def drawBackground(self, painter, region):
-        painter.fillRect(region, QColor("#303030" if self.window().property("dark") else "#e4e9f2"))
+        painter.fillRect(region, QColor("#171819" if self.window().property("dark") else "#e6e7e9"))
         painter.setRenderHint(QPainter.SmoothPixmapTransform)
         for n, slot in enumerate(self.slots):
             if not slot.intersects(region):

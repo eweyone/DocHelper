@@ -2,17 +2,18 @@
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from PySide6.QtCore import Qt, QEvent, QObject
-from PySide6.QtWidgets import QComboBox, QFileDialog, QListWidget, QSpinBox, QWidget
+from PySide6.QtCore import Qt, QObject
+from PySide6.QtWidgets import QComboBox, QFileDialog, QMessageBox, QSizePolicy, QSpinBox, QWidget
 
 from .appearance import Switch
+from .batch_view import BatchPanel
 from .convert_text import sheet_names
-from .conversion import FORMATS, convert, formats
-from .document_menu import file_icon, FileName, FormatStrip
+from .conversion import FORMATS, IMAGES, convert, formats
+from .document_menu import FileRow, FormatStrip
 from .loading import Meter
 from .progress import report
 from .result_preview import PreviewDialog, read_page
-from .widgets import Drop, box, button, label, panel, row
+from .widgets import Drop, box, button, label, row
 
 TITLES = {"pdf": "PDF", "docx": "Word (DOCX)", "txt": "Текст (TXT)",
           "csv": "CSV", "xlsx": "Excel", "png": "PNG", "jpg": "JPEG"}
@@ -40,65 +41,43 @@ class Conversion(QObject):
         self.paths = []
         self.temp = self.result = self.kind = None
         self.saved = False
-        heading = row(layout, 12)
-        label(heading, "Конвертация документов", "title")
-        beta_badge(heading)
+        self.modes = QWidget()
+        layout.addWidget(self.modes)
+        heading = box(self.modes, True)
+        self.single_mode = button(heading, "Один файл", lambda: self.mode(False), "tab")
+        self.batch_mode = button(heading, "Несколько файлов", lambda: self.mode(True), "tab")
         heading.addStretch()
-        self.intro = label(layout, INTRO, "dropStatus", True)
-        columns = row(layout, 18)
-        layout.setStretchFactor(columns, 1)
-        self.drop = Drop()
+        self.editor = button(heading, "Собрать один PDF", self.open_editor, "link", "doc")
+        self.batch = BatchPanel(window)
+        layout.addWidget(self.batch, 1)
+        self.single = Drop()
+        self.single.setObjectName("workspace")
+        self.single.files.connect(self.pick)
+        layout.addWidget(self.single, 1)
+        layout = box(self.single, gap=9)
+        self.mode(False)
+        self.drop = FileRow("Исходный файл", self.select, self.clear)
         self.drop.files.connect(self.pick)
-        columns.addWidget(self.drop, 1)
-        left = box(self.drop, pad=20, gap=12)
-        top = row(left)
-        label(top, "Исходный файл", "heading", weight=1)
-        self.remove = button(top, "×", self.clear, "removeFile")
-        self.remove.setAccessibleName("Убрать файлы")
-        left.addStretch()
-        self.art = label(left, "")
-        names = {ext: ext[1:].upper() for ext in FORMATS if ext not in (".jpg", ".doc")}
-        self.examples = FormatStrip(names, captions=False)
-        self.format_title = label(left, "Доступные форматы результата", "sub")
-        self.format_title.setAlignment(Qt.AlignCenter)
-        strip = row(left, 0)
-        strip.addStretch()
-        strip.addWidget(self.examples, 100)
-        strip.addStretch()
-        self.name = FileName(left, "dropName")
-        self.name.setFixedHeight(34)
-        self.details = FileName(left, "sub")
-        left.setStretchFactor(self.details, 0)
-        for item in (self.name, self.art, self.details):
-            item.setAlignment(Qt.AlignCenter)
-        self.order = QListWidget()
-        self.order.setDragDropMode(QListWidget.InternalMove)
-        self.order.model().rowsMoved.connect(self.invalidate)
-        self.order.setMaximumHeight(178)
-        self.order.setAccessibleName("Порядок изображений в PDF")
-        left.addWidget(self.order)
-        left.addSpacing(16)
-        self.browse = button(left, "", self.select, "browseFile", "folder")
-        left.setAlignment(self.browse, Qt.AlignCenter)
-        left.addStretch()
-        right = self.right = panel(columns, weight=1, pad=18, gap=8)
-        label(right, "Формат нового файла", "heading")
-        self.empty = label(right, "Добавьте файл, чтобы увидеть доступные форматы.", "dropStatus", True, 1)
-        self.empty.setAlignment(Qt.AlignCenter)
-        self.choices = {}
-        for kind, title in TITLES.items():
-            item = button(right, "", lambda k=kind: self.choose(k), "choice")
-            item.setAccessibleName(title)
-            item.setCheckable(True)
-            item.setFixedHeight(44)
-            line = box(item, horizontal=True, pad=5)
-            label(line, "").setPixmap(file_icon("."+kind, 29))
-            label(line, title, "strong", weight=1)
-            mark = label(line, "", "accent")
-            self.choices[kind] = item, mark
+        layout.addWidget(self.drop)
+        line = row(layout)
+        label(line, "Формат результата", "strong", weight=1)
+        self.target = QComboBox()
+        self.target.setAccessibleName("Формат результата")
+        self.target.setFixedWidth(212)
+        self.target.activated.connect(lambda i: self.choose(self.target.itemData(i)))
+        line.addWidget(self.target)
+        names = {".docx":"Word", ".pdf":"PDF", ".xlsx":"Excel", ".txt":"TXT",
+                 ".csv":"CSV", ".png":"PNG", ".jpeg":"JPEG"}
+        self.examples = FormatStrip(names, selectable=True)
+        self.examples.setFixedWidth(548)
+        for kind in TITLES:
+            self.examples.buttons[self.extension(kind)].clicked.connect(lambda checked=False, k=kind: self.choose(k))
+        layout.addWidget(self.examples, 0, Qt.AlignCenter)
+        self.empty = label(layout, "", "sub", True)
+        right = row(layout, 12)
         self.range = QWidget()
         span = box(self.range, horizontal=True, gap=5)
-        self.first = self.number(span, "С", 1, 150, 1)
+        self.first = self.number(span, "Со страницы", 1, 150, 1)
         self.last = self.number(span, "по", 0, 150, 0)
         self.last.setSpecialValueText("конец")
         right.addWidget(self.range)
@@ -108,6 +87,9 @@ class Conversion(QObject):
         self.sheet = QComboBox()
         self.sheet.setAccessibleName("Лист Excel")
         self.sheet.currentIndexChanged.connect(self.invalidate)
+        self.sheet.setSizeAdjustPolicy(QComboBox.AdjustToContents)
+        self.sheet.setMaximumWidth(420)
+        self.sheet.currentTextChanged.connect(self.sheet.setToolTip)
         right.addWidget(self.sheet)
         self.orientation = QComboBox()
         self.orientation.addItems(["Ориентация из книги", "Книжная", "Альбомная"])
@@ -117,33 +99,46 @@ class Conversion(QObject):
         self.fit = Switch(right, "Уместить по ширине", False, lambda _: self.invalidate())
         self.displayed = Switch(right, "Как в Excel", True, self.mode_changed)
         self.keep_layout = Switch(right, "Сохранить вид страниц", True, self.mode_changed)
-        self.hint = label(right, "", "sub", True)
         right.addStretch()
-        self.output = label(right, "", "strong", True)
-        self.output.setTextFormat(Qt.PlainText)
-        self.status = label(right, "", "sub", True)
-        self.status.setTextFormat(Qt.PlainText)
+        self.output = label(layout, "", "strong", True)
+        self.hint = label(layout, "", "sub", True)
+        self.status = label(layout, "", "sub", True)
         self.preview = self.page = None
         self.loading = Meter()
-        right.addWidget(self.loading)
-        self.action = button(right, "Конвертировать", self.run, "primary")
+        layout.addWidget(self.loading)
+        layout.addStretch()
+        foot = row(layout)
+        self.intro = label(foot, INTRO, "sub", True, 1)
+        self.action = button(foot, "Конвертировать", self.run, "primary")
         self.clear()
-        window.installEventFilter(self)
-        self.resize_options()
 
-    def eventFilter(self, obj, event):
-        if event.type() == QEvent.Resize:
-            self.resize_options()
-        return False
+    @staticmethod
+    def extension(kind):
+        return ".jpeg" if kind == "jpg" else "." + kind
 
-    def resize_options(self):
-        compact = self.window.height() < 710
-        pad = 11 if compact else 18
-        self.right.setContentsMargins(pad, pad, pad, pad)
-        self.right.setSpacing(4 if compact else 8)
-        for option, _ in self.choices.values():
-            option.setFixedHeight(35 if compact else 44)
-            option.layout().setContentsMargins(3, 0, 3, 0)
+    def mode(self, batch):
+        self.single_mode.setChecked(not batch)
+        self.batch_mode.setChecked(batch)
+        self.single.setVisible(not batch)
+        self.batch.setVisible(batch)
+        self.editor.setVisible(not batch)
+
+    def open_editor(self, paths=None):
+        if paths is None:
+            paths = self.paths if self.single_mode.isChecked() else self.batch.paths
+        unsupported = [p for p in paths if p.suffix.lower() not in IMAGES | {".pdf"}]
+        if unsupported:
+            return self.window.error(f"{unsupported[0].name} — для сборки подходят PDF, JPEG и PNG. "
+                                     "Сначала конвертируйте документ в PDF.")
+        panel = self.window.pdf_editor
+        if paths and panel.composer.sources:
+            if QMessageBox.question(self.window, "Добавить в открытую сборку?",
+                                    "В конец документа добавятся только те страницы, которых в нём ещё нет.",
+                                    QMessageBox.Yes | QMessageBox.Cancel, QMessageBox.Cancel) != QMessageBox.Yes:
+                return
+        self.window.pdf_link.click()
+        panel.mode(False)
+        panel.composer.add(list(paths), include=True)
 
     def number(self, line, caption, low, high, value):
         label(line, caption, "sub")
@@ -151,7 +146,8 @@ class Conversion(QObject):
         field.setAccessibleName(caption)
         field.setRange(low, high)
         field.setValue(value)
-        line.addWidget(field, 1)
+        field.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
+        line.addWidget(field)
         field.valueChanged.connect(self.invalidate)
         return field
 
@@ -179,47 +175,45 @@ class Conversion(QObject):
             self.pick([Path(p) for p in files])
 
     def pick(self, paths):
+        if len(paths) > 1:
+            if all(p.suffix.lower() in IMAGES for p in paths):
+                dialog = QMessageBox(self.window)
+                dialog.setWindowTitle("Как обработать фотографии?")
+                dialog.setText("Можно собрать один PDF или конвертировать каждое фото отдельно.")
+                combine = dialog.addButton("Собрать один PDF", QMessageBox.AcceptRole)
+                separate = dialog.addButton("Отдельные файлы", QMessageBox.ActionRole)
+                dialog.addButton("Отмена", QMessageBox.RejectRole)
+                dialog.exec()
+                if dialog.clickedButton() == combine:
+                    return self.open_editor(paths)
+                if dialog.clickedButton() != separate:
+                    return
+            self.mode(True)
+            self.batch.add(paths)
+            return
         options = formats(paths)
-        if paths and (not options or len(paths)>150 or any(not p.is_file() for p in paths)):
-            return self.window.error("Выберите DOC, DOCX, PDF, XLSX, CSV, TXT или до 150 изображений PNG и JPEG.")
+        if paths and (not options or not paths[0].is_file()):
+            return self.window.error("Выберите DOC, DOCX, PDF, XLSX, CSV, TXT, PNG или JPEG.")
         self.paths = paths
-        self.order.clear()
         self.orientation.setCurrentIndex(0)
         self.fit.setChecked(False)
         self.displayed.setChecked(True)
         self.keep_layout.setChecked(True)
-        single = len(paths)==1
-        self.order.setVisible(len(paths)>1)
-        self.name.setVisible(len(paths)<=1)
-        self.remove.setVisible(bool(paths))
-        self.drop.setProperty("attached", bool(paths))
-        self.drop.highlight(False)
-        self.art.setVisible(single)
-        self.format_title.setVisible(bool(paths))
-        targets = {".editable": ".docx", ".jpg": ".jpeg"}
-        self.examples.display([targets.get("."+k, "."+k) for k in options] if paths else self.examples.icons)
+        self.drop.display(paths[0] if paths else None)
+        self.target.clear()
+        for kind in options:
+            if kind in TITLES:
+                self.target.addItem(TITLES[kind], kind)
+        if not paths:
+            self.target.addItem("Добавьте файл")
+        self.target.setEnabled(bool(paths))
+        self.examples.setEnabled(bool(paths))
+        self.examples.display([self.extension(k) for k in options if k in TITLES] if paths else self.examples.icons)
         self.empty.setVisible(not paths)
-        self.name.set_name(paths[0] if single else None)
-        self.details.setToolTip("")
-        self.details.set_value("DOC / DOCX, PDF, XLSX, CSV, TXT, PNG, JPEG")
-        if single:
-            self.art.setPixmap(file_icon(paths[0].suffix.lower(), 86))
-            self.details.set_value(str(paths[0].parent))
-            self.details.setToolTip(str(paths[0]))
-        elif paths:
-            self.details.set_value(f"Файлов — {len(paths)}. Перетащите для сортировки")
-            for path in paths:
-                self.order.addItem(path.name)
-                item = self.order.item(self.order.count()-1)
-                item.setData(Qt.UserRole, str(path))
-                item.setToolTip(str(path))
-        self.browse.setText("Заменить файл" if paths else "Выбрать файл")
         self.first.setValue(1)
         self.last.setValue(0)
-        for key, (option, _) in self.choices.items():
-            option.setVisible(key in options)
         self.sheet.clear()
-        if single and paths[0].suffix.lower() == ".xlsx":
+        if paths and paths[0].suffix.lower() == ".xlsx":
             self.choose(None)
             self.empty.setText("Читаем список листов…")
             self.empty.show()
@@ -239,9 +233,11 @@ class Conversion(QObject):
     def choose(self, kind):
         self.invalidate()
         self.kind = kind
-        for key, (option, mark) in self.choices.items():
-            option.setChecked(key == kind)
-            mark.setText("●" if key == kind else "○")
+        self.examples.group.setExclusive(False)
+        for ext, option in self.examples.buttons.items():
+            option.setChecked(bool(kind and ext == self.extension(kind)))
+        self.examples.group.setExclusive(True)
+        self.target.setCurrentIndex(self.target.findData(kind))
         self.action.setEnabled(bool(kind))
         source = self.paths[0].suffix.lower() if kind else ""
         excel = source == ".xlsx"
@@ -298,8 +294,6 @@ class Conversion(QObject):
             self.open_preview()
             return
         paths = self.paths
-        if len(paths)>1:
-            paths = [Path(self.order.item(i).data(Qt.UserRole)) for i in range(self.order.count())]
         self.temp = TemporaryDirectory(dir=self.window.workspace, ignore_cleanup_errors=True)
         folder = Path(self.temp.name)
         kind = self.kind

@@ -104,12 +104,21 @@ class ParallelTests(unittest.TestCase):
         self.assertIn("виден", page.details[0].text())
         self.assertIn("скрыт", page.details[1].text())
         self.assertIn("Архив · скрыт", page.description(0)[1])
-        page.next.click()
+        changes = page.bar.list
+        self.assertIn("Архив", changes.model().index(0).data())
+        self.assertIn("A1", changes.model().index(1).data())
+        changes.setCurrentIndex(changes.model().index(1))
         self.assertIn("A1", page.details[0].text())
         page.prev.click()
         self.assertIsNone(page.parallel.tables[0].model().active)
         page.bar.filters[STRUCTURE].click()
         self.assertEqual(page.changes, [(1, (0, 0))])
+        self.assertEqual(changes.model().rowCount(), 1)
+        page.parallel.tabs.setCurrentIndex(0)
+        self.assertFalse(changes.currentIndex().isValid())
+        page.next.click()
+        self.assertEqual(changes.currentIndex().row(), 0)
+        self.assertEqual(page.parallel.tab, 1)
 
     def start(self, pair, paths):
         w = Window(self.root, restore=False)

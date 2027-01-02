@@ -14,7 +14,7 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QFileDialog
 
 from docami.document_diff import W, compare_documents, differences
-from docami.change_info import STYLE, MIXED
+from docami.change_info import STYLE, MIXED, STRUCTURE
 from docami.window import Window
 from docami.widgets import theme
 from docami.files import ReportError
@@ -55,6 +55,54 @@ def pdf(path, pages):
 
 
 class Documents(unittest.TestCase):
+    def test_unpaired_scan_in_mixed_comparison(self):
+        import pypdfium2 as reader
+        from docami.word_preview import word_pdf
+        docx = word(self.root/"a.docx", ["Hello"])
+        extra = self.root/"extra.pdf"
+        same = self.root/"same.pdf"
+        same.write_bytes(word_pdf(docx)[0])
+        with reader.PdfDocument(same) as base, reader.PdfDocument(pdf(self.root/"scan.pdf", [None])) as scan:
+            base.import_pages(scan)
+            base.save(extra)
+        self.assertFalse(compare_documents(docx, same)[1])
+        for pair, title in (((docx, extra), "Страница добавлена"), ((extra, docx), "Страница удалена")):
+            _, changes = compare_documents(*pair)
+            self.assertEqual([change.info.title for change in changes], [title])
+            self.assertIn("2", changes[0].info.details)
+
+    def test_inserted_scan_at_start_or_middle(self):
+        import pypdfium2 as reader
+        from docami.word_preview import word_pdf
+        docx = word(self.root/"first.docx", ["One"],
+                    "<w:p><w:pPr><w:pageBreakBefore/></w:pPr><w:r><w:t>Two</w:t></w:r></w:p>")
+        same = self.root/"same.pdf"
+        same.write_bytes(word_pdf(docx)[0])
+        scan = pdf(self.root/"scan.pdf", [None])
+        for index in (0, 1):
+            extra = self.root/f"extra-{index}.pdf"
+            with reader.PdfDocument(same) as base, reader.PdfDocument(scan) as image:
+                self.assertEqual(len(base), 2)
+                base.import_pages(image, index=index)
+                base.save(extra)
+            for pair, title, side in (((docx, extra), "Страница добавлена", 0),
+                                      ((extra, docx), "Страница удалена", 1)):
+                with self.subTest(index=index, title=title):
+                    _, changes = compare_documents(*pair)
+                    self.assertEqual([(c.info.category, c.info.title) for c in changes], [(STRUCTURE, title)])
+                    self.assertEqual(changes[0].info.details, f"Страница {index+1}")
+                    self.assertEqual(changes[0].missing_side, side)
+                    self.assertEqual(changes[0].areas[1-side][0], index)
+
+        replaced = self.root/"replaced.pdf"
+        with reader.PdfDocument(same) as base, reader.PdfDocument(scan) as image:
+            base.del_page(0)
+            base.import_pages(image, index=0)
+            base.save(replaced)
+        _, changes = compare_documents(docx, replaced)
+        self.assertIn("Визуальное отличие", [c.info.title for c in changes])
+        self.assertFalse(any(c.info.title.startswith("Страница ") for c in changes))
+
     def setUp(self):
         tmp = TemporaryDirectory(dir=ROOT/"output")
         self.addCleanup(tmp.cleanup)
@@ -123,7 +171,7 @@ class Documents(unittest.TestCase):
         self.assertEqual(window.pages.count(), 4)
         window.compare_link.click()
         app.processEvents()
-        self.assertTrue(window.documents.isChecked())
+        self.assertTrue(window.compare_link.isChecked())
         self.assertEqual(window.pages.currentWidget().horizontalScrollBar().maximum(), 0)
         self.assertEqual(window.pages.currentWidget().verticalScrollBar().maximum(), 0)
         return window.document_comparison
@@ -157,11 +205,11 @@ class Documents(unittest.TestCase):
                     self.assert_formats(other, compatible)
                     self.assertTrue(page.reset.isEnabled())
                     self.assertFalse(page.start.isEnabled())
-                    self.assertEqual(zone.status.text(), "Файл добавлен")
-                    self.assertEqual(zone.browse.text(), "Заменить файл")
-                    self.assertTrue(zone.remove.isVisible())
-                    self.assertFalse(other.remove.isVisible())
-                    QTest.mouseClick(zone.remove, Qt.LeftButton)
+                    self.assertEqual(zone.slot.name.full_name, path.name)
+                    self.assertIn("Заменить файл", zone.slot.replace.toolTip())
+                    self.assertTrue(zone.slot.remove.isVisible())
+                    self.assertFalse(other.slot.remove.isVisible())
+                    QTest.mouseClick(zone.slot.remove, Qt.LeftButton)
                     self.assertEqual(page.paths, [None, None])
                     self.assertFalse(page.reset.isEnabled())
                     self.assert_formats(zone, options)
@@ -177,18 +225,18 @@ class Documents(unittest.TestCase):
         c = self.root/"Лист.xlsx"
         c.touch()
         with patch.object(QFileDialog, "getOpenFileName", return_value=(str(a), "")) as dialog:
-            left.browse.click()
+            left.slot.browse.click()
             self.assertIn("*.docx *.pdf *.xlsx *.txt *.xml", dialog.call_args.args[3])
             self.assertEqual(right.status.text(), "Подойдут Word или PDF")
             dialog.return_value = str(b), ""
-            right.browse.click()
+            right.slot.browse.click()
             self.assertEqual(dialog.call_args.args[3], "Документы (*.docx *.pdf *.doc)")
             self.assertTrue(page.start.isEnabled())
             dialog.return_value = "", ""
-            left.browse.click()
+            left.slot.replace.click()
             self.assertEqual(page.paths, [a,b])
             dialog.return_value = str(b), ""
-            left.browse.click()
+            left.slot.replace.click()
             self.assertEqual(page.paths, [b,b])
             self.assert_formats(left, {".pdf"})
         for paths in ([c], [a,c], [a,b,c], [self.root/"нет.txt"]):
@@ -211,6 +259,48 @@ class Documents(unittest.TestCase):
         self.assertTrue(all(view.document is None for view in page.views))
         page.reset.click()
         self.assertEqual(page.paths,[None,None])
+
+    def test_changes_follow_selection_shortcuts_filters_and_clear(self):
+        page = self.open_comparison()
+        a = pdf(self.root/"1.pdf", ["Срок 10 дней", "Тираж 40 шт."])
+        b = pdf(self.root/"2.pdf", ["Срок 15 дней", "Тираж 50 шт."])
+        page.pick(0, [a, b])
+        page.start.click()
+        wait(page.window)
+        self.assertFalse(self.errors)
+        panel = page.bar
+        changes = panel.list
+        self.assertEqual(changes.model().rowCount(), 2)
+        self.assertIn("40", changes.model().index(1).data())
+        self.assertEqual(changes.currentIndex().row(), 0)
+        self.assertTrue(all(d.compact_strip.active == {".pdf"} for d in page.drops))
+        self.assertLess(page.views[1].geometry().right(), panel.x())
+        self.assertTrue(all(d.summary.width() >= 80 for d in page.drops))
+        self.assertEqual(page.window.pages.currentWidget().horizontalScrollBar().maximum(), 0)
+        QTest.mouseClick(changes.viewport(), Qt.LeftButton,
+                         pos=changes.visualRect(changes.model().index(1)).center())
+        self.assertEqual(page.index, 1)
+        self.assertIn("50", page.details[1].text())
+        QTest.keyClick(changes, Qt.Key_F3)
+        self.assertEqual(changes.currentIndex().row(), 0)
+        page.show_list.click()
+        app.processEvents()
+        self.assertFalse(panel.isVisible())
+        page.next.click()
+        page.show_list.click()
+        app.processEvents()
+        self.assertEqual(changes.currentIndex().row(), 1)
+        panel.categories.click()
+        control = panel.filters[page.changes[0].info.category]
+        self.assertTrue(control.isVisible())
+        control.click()
+        self.assertEqual(changes.model().rowCount(), 0)
+        self.assertFalse(changes.currentIndex().isValid())
+        control.click()
+        self.assertEqual(changes.currentIndex().row(), 0)
+        page.clear()
+        self.assertEqual(changes.model().rowCount(), 0)
+        self.assertFalse(panel.isVisible())
 
     def test_navigation_and_isolation(self):
         a = pdf(self.root/"1.pdf", ["Цена 100 рублей.", "Срок 15 дней."])

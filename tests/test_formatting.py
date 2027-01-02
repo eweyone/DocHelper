@@ -13,7 +13,7 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QToolTip, QCheckBox, QPushButton
 
 from docami.change_info import STYLE, CONTENT, STRUCTURE, MIXED, REVIEW
-from docami.document_diff import compare_documents, W
+from docami.document_diff import compare_documents, Document, page_pairs, W
 from docami.document_menu import PAIRS, EXCEL, TEXT
 from docami.grid_diff import compare_sheets, compare_lines
 from docami.window import Window
@@ -125,20 +125,79 @@ class Formatting(unittest.TestCase):
         self.assertTrue(docs[1].visual_only)
         self.assertEqual(changes[0].kind,"page")
 
+    def add_picture(self, path, color):
+        image = QImage(100, 50, QImage.Format_RGB32)
+        image.fill(color)
+        buf = QBuffer()
+        buf.open(QIODevice.WriteOnly)
+        self.assertTrue(image.save(buf, "PNG"))
+        with ZipFile(path, "a") as z:
+            z.writestr("word/media/image.png", bytes(buf.data()))
+            z.writestr("word/_rels/document.xml.rels", f'<Relationships xmlns="{PACKAGE}">'
+                       f'<Relationship Id="picture" Type="{REL}/image" Target="media/image.png"/></Relationships>')
+
+    def test_adjacent_scan_before_after_and_replacement(self):
+        import pypdfium2 as reader
+        drawing = (f'<w:p xmlns:r="{REL}"><w:pPr><w:pageBreakBefore/></w:pPr>'
+                   '<w:r><w:drawing><extent cx="952500" cy="476250"/>'
+                   '<blip r:embed="picture"/></w:drawing></w:r></w:p>')
+        for path, target, color in ((self.a, self.p, Qt.red), (self.b, self.q, Qt.blue)):
+            word(path, ["One"], "<w:p><w:pPr><w:pageBreakBefore/></w:pPr>"
+                 "<w:r><w:t>Two</w:t></w:r></w:p>" + drawing)
+            self.add_picture(path, color)
+            target.write_bytes(word_pdf(path)[0])
+        self.assertFalse(compare_documents(self.a, self.p)[1])
+        replacement = self.root/"replacement.pdf"
+        with reader.PdfDocument(self.p) as base, reader.PdfDocument(self.q) as scan:
+            base.del_page(2)
+            base.import_pages(scan, [2])
+            base.save(replacement)
+        _, changed = compare_documents(self.a, replacement)
+        self.assertEqual([(c.info.category, c.info.title) for c in changed], [(STYLE, "Визуальное отличие")])
+
+        for index, source in ((2, self.q), (3, self.q), (3, self.p), (1, self.p)):
+            path = self.root/f"{source.stem}-{index}.pdf"
+            with reader.PdfDocument(self.p) as base, reader.PdfDocument(source) as scan:
+                base.import_pages(scan, [2], index=index)
+                base.save(path)
+            for pair, title, side in (((self.a, path), "Страница добавлена", 0),
+                                      ((path, self.a), "Страница удалена", 1)):
+                with self.subTest(index=index, source=source, side=side):
+                    docs, changes = compare_documents(*pair)
+                    self.assertEqual([(c.info.category, c.info.title) for c in changes], [(STRUCTURE, title)])
+                    change = changes[0]
+                    self.assertEqual(change.missing_side, side)
+                    self.assertEqual(change.areas[1-side][0], index)
+                    self.assertTrue(change.info.details.startswith(f"Страница {index+1}"))
+                    if source == self.p and index == 3:
+                        self.assertIn("одинаков", change.info.details.lower())
+                    else:
+                        self.assertEqual(change.info.details, f"Страница {index+1}")
+                    matched = [p for p in page_pairs(*docs, True) if None not in p]
+                    self.assertEqual(matched[-1][1-side], 3 if index < 3 else 2)
+                    self.assertEqual(docs[0].pages[matched[-1][0]], docs[1].pages[matched[-1][1]])
+
+    def test_scan_runs_keep_text_boundaries_and_visual_edits(self):
+        def doc(sequence):
+            return Document(list(sequence), [], [], [i for i, v in enumerate(sequence, 1) if v != "|"])
+
+        for old, new, gaps in (("|rg|", "|brg|", {1}), ("|rg|", "|rbg|", {2}),
+                               ("|rg|", "|bry|", {1}), ("|rr|", "|rbr|", {2}),
+                               ("|rr|", "|rrr|", {3}), ("|rg|", "|bcrgd|", {1, 2, 5}),
+                               ("|r|b|", "|br|b|", {1}), ("|r|b|", "|b|br|", {4})):
+            with self.subTest(old=old, new=new):
+                pairs = list(page_pairs(doc(old), doc(new), True))
+                self.assertEqual({j for i,j in pairs if i is None}, gaps)
+                self.assertEqual([(j,i) for i,j in pairs], list(page_pairs(doc(new), doc(old), True)))
+                self.assertEqual([i for i,j in pairs if i is not None], list(range(len(old))))
+                self.assertTrue(all((old[i] == "|") == (new[j] == "|") for i,j in pairs if i is not None))
+
     def test_docx_changed_image_with_same_text(self):
         drawing = (f'<w:p xmlns:r="{REL}"><w:r><w:drawing><extent cx="952500" cy="476250"/>'
                    '<blip r:embed="picture"/></w:drawing></w:r></w:p>')
         for path, color in ((self.a, Qt.red), (self.b, Qt.blue)):
             word(path, ["Одинаковый текст"], drawing)
-            image = QImage(100, 50, QImage.Format_RGB32)
-            image.fill(color)
-            buf = QBuffer()
-            buf.open(QIODevice.WriteOnly)
-            self.assertTrue(image.save(buf, "PNG"))
-            with ZipFile(path, "a") as z:
-                z.writestr("word/media/image.png", bytes(buf.data()))
-                z.writestr("word/_rels/document.xml.rels", f'<Relationships xmlns="{PACKAGE}">'
-                           f'<Relationship Id="picture" Type="{REL}/image" Target="media/image.png"/></Relationships>')
+            self.add_picture(path, color)
         docs, changes = compare_documents(self.a, self.b)
         self.assertNotEqual(docs[0].pages, docs[1].pages)
         self.assertEqual([c.info.category for c in changes], [STYLE])

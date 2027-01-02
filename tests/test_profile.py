@@ -276,7 +276,9 @@ class ProfileTests(unittest.TestCase):
 
     def test_graceful_close(self):
         window = Window(self.home, restore=False)
-        self.addCleanup(window.close)
+        # Проверяем состояние до отложенного уничтожения окна и дочернего QLocalServer.
+        closed = []
+        self.addCleanup(lambda: None if closed else window.close())
         window.show()
         app_lock = installer.instance_lock(self.home)
         busy = installer.file_lock(self.home, "install.lock")
@@ -298,6 +300,7 @@ class ProfileTests(unittest.TestCase):
 
         def accept():
             if close():
+                closed.append((window.isVisible(), window.updates.later))
                 app_lock.unlock()
 
         with patch.object(window, "close", accept):
@@ -306,10 +309,8 @@ class ProfileTests(unittest.TestCase):
             while not job.isFinished():
                 QTest.qWait(20)
             self.assertIsNone(job.error)
-            self.assertFalse(window.isVisible())
-            self.assertTrue(window.updates.later)
-            job.value.unlock()
-        server.close()
+            self.addCleanup(job.value.unlock)
+            self.assertEqual(closed, [(False, True)])
 
     def test_remove_dialog_error_retry_and_success(self):
         self.install()

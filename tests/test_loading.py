@@ -22,6 +22,38 @@ from docami.window import Window
 
 
 class LoadingTests(unittest.TestCase):
+    def test_batch_loading_cancel_and_restore(self):
+        w = self.window
+        w.convert_link.click()
+        w.conversion.batch_mode.click()
+        panel = w.conversion.batch
+        path = self.root/"Текст.txt"
+        path.write_text("test", encoding="utf-8")
+        panel.add([path, path])
+        run = Job.run
+        release = Event()
+
+        def delayed(job):
+            release.wait(8)
+            run(job)
+
+        with patch.object(Job, "run", delayed):
+            panel.start.click()
+            try:
+                self.assertTrue(panel.skeleton.isVisible())
+                self.assertTrue(panel.loading.timer.isActive())
+                self.assertTrue(panel.cancel.isEnabled())
+                self.assertFalse(panel.inputs.isEnabled())
+                panel.cancel.click()
+            finally:
+                release.set()
+                wait(w)
+        self.assertFalse(panel.loading.timer.isActive())
+        self.assertFalse(panel.save.isEnabled())
+        self.assertIn("Отменено — 2", panel.status.text())
+        panel.again.click()
+        self.assertTrue(panel.start.isEnabled())
+
     def setUp(self):
         tmp = TemporaryDirectory(dir=ROOT/"output")
         self.addCleanup(tmp.cleanup)
@@ -161,7 +193,7 @@ class LoadingTests(unittest.TestCase):
         src = self.root/"Письмо.txt"
         src.write_text("Программа встречи\n\n10:00   Знакомство с проектом\n10:30   Обсуждение плана\n11:00   Вопросы и ответы", encoding="utf-8")
         page.pick([src])
-        page.choices["pdf"][0].click()
+        page.examples.buttons[".pdf"].click()
         with patch.object(QFileDialog, "getSaveFileName", return_value=("", "")) as chooser:
             self.during_job(page.action, "conversion", page.loading)
             self.assertTrue(page.result)
@@ -277,7 +309,7 @@ class LoadingTests(unittest.TestCase):
         w = self.window
         w.home.click()
         cards = w.findChildren(QPushButton, "toolCard")
-        self.assertEqual(len(cards), 2)
+        self.assertEqual(len(cards), 3)
         for dark, border in ((True, "#777777"), (False, "#788dea")):
             w.appearance.choose(dark)
             QTest.qWait(350)

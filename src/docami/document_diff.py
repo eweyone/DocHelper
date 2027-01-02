@@ -1,13 +1,16 @@
 """Текст и координаты предпросмотра. Все операции с PDFium идут в одном задании."""
+from contextlib import closing
 from io import BytesIO
 from dataclasses import dataclass, field
 from difflib import SequenceMatcher
+from itertools import zip_longest
 import ctypes
 import re
 from PySide6.QtCore import QBuffer, QIODevice, QRectF
 from PySide6.QtGui import QImage
 
 from docami.files import ReportError
+from .pdf_runtime import pdf_lock
 from .convert_text import text_to_word
 from .legacy_word import read_doc
 from .progress import report
@@ -181,7 +184,7 @@ def read_document(path, stage="Чтение страниц"):
     else:
         data = path.read_bytes()
     total = 0
-    with pdf.PdfDocument(data) as book:
+    with pdf_lock, pdf.PdfDocument(data) as book:
         if len(book) > 150:
             raise ReportError("Для сравнения выберите документ до 150 страниц.")
         for n in range(len(book)):
@@ -190,27 +193,26 @@ def read_document(path, stage="Чтение страниц"):
             width, height = page.get_size()
             if min(width,height) <= 0:
                 raise ReportError("Неверный размер страницы PDF.")
-            bitmap = page.render(scale=min(2.5, 2300/max(width,height)), rev_byteorder=True)
-            text = page.get_textpage()
-            if text.count_chars() > 100000:
-                raise ReportError("Слишком много текста на одной странице.")
-            start = len(result.words)
-            result.words.extend(page_words(text, bitmap.get_posconv(page), n))
-            if len(result.words) == start:
-                result.empty.append(n+1)
-            image = QImage(bitmap.buffer, bitmap.width, bitmap.height, bitmap.stride, QImage.Format_RGB888)
-            buf = QBuffer()
-            buf.open(QIODevice.WriteOnly)
-            if not image.save(buf, "PNG"):
-                raise ReportError("Не удалось подготовить изображение страницы.")
-            total += buf.size()
-            if total > LIMIT or len(result.words) > 80000:
-                raise ReportError("Большой документ. Для сравнения разделите его на части.")
-            result.pages.append(bytes(buf.data()))
-            result.sizes.append((bitmap.width, bitmap.height))
-            result.dimensions.append((round(width,1),round(height,1)))
-            bitmap.close()
-            text.close()
+            # Bitmap не принадлежит документу. Освобождаем его под общей блокировкой даже при отказе.
+            with closing(page.render(scale=min(2.5, 2300/max(width,height)), rev_byteorder=True)) as bitmap, \
+                    closing(page.get_textpage()) as text:
+                if text.count_chars() > 100000:
+                    raise ReportError("Слишком много текста на одной странице.")
+                start = len(result.words)
+                result.words.extend(page_words(text, bitmap.get_posconv(page), n))
+                if len(result.words) == start:
+                    result.empty.append(n+1)
+                image = QImage(bitmap.buffer, bitmap.width, bitmap.height, bitmap.stride, QImage.Format_RGB888)
+                buf = QBuffer()
+                buf.open(QIODevice.WriteOnly)
+                if not image.save(buf, "PNG"):
+                    raise ReportError("Не удалось подготовить изображение страницы.")
+                total += buf.size()
+                if total > LIMIT or len(result.words) > 80000:
+                    raise ReportError("Большой документ. Для сравнения разделите его на части.")
+                result.pages.append(bytes(buf.data()))
+                result.sizes.append((bitmap.width, bitmap.height))
+                result.dimensions.append((round(width,1),round(height,1)))
             layer = None
             if n+1 not in result.empty:
                 layer = graphic_layer(page)
@@ -376,30 +378,92 @@ def location(area):
     return f"{vertical}, {horizontal}"
 
 
+def scan_runs(doc):
+    """Границы групп сканов в индексах pages. В empty хранятся номера с единицы."""
+    numbers = set(doc.empty)
+    for number in doc.empty:
+        if number-1 not in numbers:
+            start = number-1
+        if number+1 not in numbers:
+            yield start, number
+
+
+def scan_gaps(before, after):
+    """Места вставок в непрерывном блоке сканов. Порядок прежних страниц сохраняется."""
+    extra = len(after) - len(before)
+    # score[i][k] — максимум точных совпадений от пары (i, i+k).
+    # Разные изображения остаются парой для визуальной проверки, если пропуск не улучшает результат.
+    score = [[0] * (extra+1) for _ in range(len(before)+1)]
+    for i in reversed(range(len(before))):
+        for k in reversed(range(extra+1)):
+            paired = score[i+1][k] + (before[i] == after[i+k])
+            score[i][k] = max(paired, score[i][k+1]) if k < extra else paired
+
+    k = 0
+    for i, image in enumerate(before):
+        while k < extra and score[i][k] > score[i+1][k] + (image == after[i+k]):
+            yield i+k
+            k += 1
+    yield from range(len(before)+k, len(after))
+
+
+def page_pairs(first, second, mixed):
+    """Сохраняем исходные индексы после вставки непарной страницы без слов."""
+    pages = [list(range(len(doc.pages))) for doc in (first, second)]
+    if mixed and len(first.pages) != len(second.pages):
+        short = int(len(first.pages) > len(second.pages))
+        shorter, longer = (first, second)[short], (first, second)[1-short]
+        # Из-за перевёрстки Word одно лишь изменение числа текстовых страниц не доказывает вставку.
+        extra = min(len(longer.pages)-len(shorter.pages), len(longer.empty)-len(shorter.empty))
+        for start, stop in scan_runs(longer):
+            if extra <= 0:
+                break
+            # Не сопоставляем одинаковые картинки по разные стороны текстовой страницы.
+            previous = []
+            for i in pages[short][start:stop]:
+                if i+1 not in shorter.empty:
+                    break
+                previous.append(shorter.pages[i])
+            count = min(extra, stop-start-len(previous))
+            if count:
+                current = longer.pages[start:start+len(previous)+count]
+                for offset in scan_gaps(previous, current):
+                    pages[short].insert(start+offset, None)
+                extra -= count
+    return zip_longest(*pages)
+
+
 def page_changes(first, second, mixed):
     count = max(len(first.pages), len(second.pages))
-    for n in range(count):
+    for n, pair in enumerate(page_pairs(first, second, mixed)):
         report("Сравнение страниц", n, count, "Проверено")
-        indices = [min(n,len(d.pages)-1) for d in (first,second)]
+        indices = [i if i is not None else min(n,len(d.pages)-1) for d,i in zip((first,second),pair)]
         areas = tuple((i,QRectF(0,0,*doc.sizes[i])) for doc,i in zip((first,second),indices))
         def page_info(title, details, regions=areas, category=STRUCTURE, missing=None):
             return Change("page",(0,0),(0,0),Info(title,details,category),regions,missing)
-        if n >= min(len(first.pages),len(second.pages)):
-            if mixed:
+        if None in pair:
+            present = second if pair[0] is None else first
+            if mixed and n+1 not in present.empty:
                 continue
-            yield page_info("Страница добавлена" if n >= len(first.pages) else "Страница удалена",
-                            f"Страница {n+1}",missing=0 if n >= len(first.pages) else 1)
+            details = f"Страница {n+1}"
+            if mixed and any(a <= n < b and present.pages[a:b].count(present.pages[n]) > 1
+                             for a,b in scan_runs(present)):
+                details += " · Есть одинаковые сканы. Проверьте позицию вручную."
+            yield page_info("Страница добавлена" if pair[0] is None else "Страница удалена",
+                            details,missing=pair.index(None))
             continue
-        if first.dimensions[n] != second.dimensions[n]:
-            if mixed and all(abs(x-y)<2 for x,y in zip(first.dimensions[n],second.dimensions[n])):
+        sides = list(zip((first,second),pair))
+        dimensions = [doc.dimensions[i] for doc,i in sides]
+        if dimensions[0] != dimensions[1]:
+            if mixed and all(abs(x-y)<2 for x,y in zip(*dimensions)):
                 continue
-            sizes = [f"{d.dimensions[n][0]} × {d.dimensions[n][1]} пт" for d in (first,second)]
+            sizes = [f"{w} × {h} пт" for w,h in dimensions]
             yield page_info("Размер страницы", f"Стр. {n+1} · Размер страницы изменился. " + " → ".join(sizes))
             continue
         if not mixed and n==0 and first.margins != second.margins:
             yield page_info("Изменены поля страницы",f"Слева, сверху, справа, снизу (пт)\n{first.margins} → {second.margins}")
-        scan = first.visual_only or any(n+1 in doc.empty for doc in (first,second))
-        left,right = [doc.pages[n] if scan else doc.graphics[n] for doc in (first,second)]
+        scan = first.visual_only or any(i+1 in doc.empty for doc,i in sides)
+        left,right = [doc.pages[i] if scan else doc.graphics[i] for doc,i in sides]
         found = False
         for area,old,new in graphic_regions(left,right):
             found = True
@@ -418,10 +482,10 @@ def page_changes(first, second, mixed):
             if mixed and not scan:
                 cause += " Причиной может быть вёрстка Word."
             regions = []
-            for doc in (first,second):
-                w,h = doc.sizes[n]
+            for doc,i in sides:
+                w,h = doc.sizes[i]
                 rect = QRectF(area.x()*w,area.y()*h,area.width()*w,area.height()*h)
-                regions.append((n,rect.adjusted(-4,-5,4,5).intersected(QRectF(0,0,w,h))))
+                regions.append((i,rect.adjusted(-4,-5,4,5).intersected(QRectF(0,0,w,h))))
             missing = None if old == new else int(old)
             yield page_info("Визуальное отличие",f"Стр. {n+1} · {location(area)}. {cause}",
                             tuple(regions),STYLE,missing)
