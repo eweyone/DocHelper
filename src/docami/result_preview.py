@@ -6,10 +6,10 @@ from itertools import islice
 from xml.etree import ElementTree as ET
 from zipfile import ZipFile
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QElapsedTimer, Qt
 from PySide6.QtGui import QColor, QImage, QPixmap
 from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QDialog, QFileDialog, QLabel, QPlainTextEdit, QScrollArea,
-                               QTableWidget, QTableWidgetItem, QSizePolicy)
+                               QSpinBox, QTableWidget, QTableWidgetItem, QSizePolicy)
 
 from . import NAME
 from .pdf_runtime import pdf_lock
@@ -91,10 +91,49 @@ def read_page(path, index=0, *, max_side=2200):
     return Page(text[:TEXT_LIMIT], caption=caption)
 
 
+class PageArea(QScrollArea):
+    """Целый лист — один шаг. При увеличении сначала читаем лист до края."""
+
+    def __init__(self, navigate):
+        super().__init__()
+        self.navigate = navigate
+        self.delta = 0
+        self.last = QElapsedTimer()
+        self.gesture_done = False
+
+    def wheelEvent(self, event):
+        pixels = event.pixelDelta().y()
+        delta = pixels or event.angleDelta().y()
+        if event.phase() in (Qt.ScrollBegin,Qt.ScrollEnd):
+            self.delta = 0
+            self.gesture_done = False
+        if not delta or event.modifiers() & Qt.ShiftModifier:
+            return super().wheelEvent(event)
+        event.accept()
+        if event.phase()==Qt.NoScrollPhase:
+            self.gesture_done = False
+        if self.gesture_done or event.phase()==Qt.ScrollMomentum:
+            return
+        bar = self.verticalScrollBar()
+        if (delta>0 and bar.value()>0) or (delta<0 and bar.value()<bar.maximum()):
+            self.delta = 0
+            return super().wheelEvent(event)
+        if not self.last.isValid() or self.last.elapsed()>300 or self.delta*delta<0:
+            self.delta = 0
+        self.last.start()
+        self.delta += delta
+        if abs(self.delta) >= (60 if pixels else 120):
+            self.delta = 0
+            self.gesture_done = event.phase() in (Qt.ScrollBegin,Qt.ScrollUpdate)
+            self.navigate(-1 if delta>0 else 1)
+
+
 class PreviewDialog(QDialog):
-    def __init__(self, host, output, suggested, page, complete, *, index=0):
+    def __init__(self, host, output, suggested, page, complete, *, index=0, assembly=()):
         super().__init__(host)
         self.host = host
+        self.assembly = assembly
+        self.count = page.count
         self.output = output
         self.suggested = suggested
         self.complete = complete
@@ -103,20 +142,26 @@ class PreviewDialog(QDialog):
         self.setProperty("dark", host.property("dark"))
         self.resize(min(960, host.width()-60), min(760, host.height()-48))
         self.setMinimumSize(540, 410)
-        layout = box(self, pad=20, gap=12)
+        layout = box(self, pad=12 if assembly else 20, gap=8 if assembly else 12)
         top = row(layout)
-        label(top, "Предпросмотр", "heading")
-        top.addStretch()
-        label(top, "Подготовлено в " + output.engine, "sub")
-        name = row(layout, 6)
-        label(name, "").setPixmap(file_icon(suggested.suffix.lower(), 30))
-        FileName(name, "strong").set_name(suggested)
+        if assembly:
+            label(top, "Новый PDF", "strong")
+            self.source = FileName(top,"sub")
+            self.source.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+            name = top
+        else:
+            label(top, "Предпросмотр", "heading")
+            top.addStretch()
+            label(top, "Подготовлено в " + output.engine, "sub")
+            name = row(layout, 6)
+            label(name, "").setPixmap(file_icon(suggested.suffix.lower(), 30))
+            FileName(name, "strong").set_name(suggested)
         self.info = label(name, "", "sub")
         self.loading = Meter()
         layout.addWidget(self.loading)
         self.picture = None
         if isinstance(page.content, QImage):
-            self.view = QScrollArea()
+            self.view = PageArea(self.move) if assembly else QScrollArea()
             self.view.setObjectName("pagePreview")
             self.view.setAlignment(Qt.AlignCenter)
             self.picture = QLabel()
@@ -153,16 +198,28 @@ class PreviewDialog(QDialog):
             self.view.setPlaceholderText("В файле нет текста.")
         self.view.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Ignored)
         layout.addWidget(self.view, 1)
+        if assembly:
+            self.warning = label(layout, "Подпись исходника не заверяет новый PDF. Формы, ссылки, закладки, "
+                                 "аннотации и вложения могут измениться или исчезнуть.", "sub", True)
         controls = row(layout, 7)
         self.prev = button(controls, "‹", lambda: self.move(-1), "link")
+        self.number = self.page_list = None
+        if assembly and page.count>1:
+            self.number = QSpinBox()
+            self.number.setAccessibleName("Номер страницы нового PDF")
+            self.number.setButtonSymbols(QSpinBox.NoButtons)
+            self.number.setAlignment(Qt.AlignCenter)
+            self.number.setRange(1,page.count)
+            self.number.setFixedWidth(76)
+            self.number.lineEdit().returnPressed.connect(lambda: self.move(self.number.value()-1-self.index))
+            controls.addWidget(self.number)
         self.counter = label(controls, "", "sub")
         self.next = button(controls, "›", lambda: self.move(1), "link")
         for item in (self.prev, self.counter, self.next):
             item.setVisible(page.count > 1)
         self.prev.setAccessibleName("Предыдущая страница")
         self.next.setAccessibleName("Следующая страница")
-        self.page_list = None
-        if 1 < page.count <= 500:
+        if not assembly and 1 < page.count <= 500:
             self.page_list = QComboBox()
             self.page_list.setAccessibleName("Номер страницы")
             self.page_list.addItems([str(n) for n in range(1, page.count+1)])
@@ -221,20 +278,30 @@ class PreviewDialog(QDialog):
             self.picture.resize(pix.size())
 
     def show_page(self, page, index):
+        previous = getattr(self,"index",0)
         self.index = index
+        if self.assembly:
+            source, page_index = self.assembly[index]
+            self.source.set_value(source.path.name + ("" if source.photo else f" · стр. {page_index+1}"))
+            self.source.setToolTip(str(source.path))
         if self.page_list is not None:
             self.page_list.setCurrentIndex(index)
         self.info.setText(page.caption)
-        self.counter.setText(f"{index+1} из {page.count}")
+        if self.number:
+            self.number.setValue(index+1)
+            self.counter.setText(f"из {page.count}")
+        else:
+            self.counter.setText(f"{index+1} из {page.count}")
         self.prev.setEnabled(index > 0)
         self.next.setEnabled(index+1 < page.count)
         if self.picture:
             self.pixmap = QPixmap.fromImage(page.content)
             self.fit()
-            self.view.verticalScrollBar().setValue(0)
+            bar = self.view.verticalScrollBar()
+            bar.setValue(bar.maximum() if self.assembly and index<previous else 0)
 
     def move(self, delta):
-        if self.host.job or not delta:
+        if self.host.job or not delta or not 0 <= self.index+delta < self.count:
             return
         index = self.index + delta
         path = self.output.path
@@ -246,6 +313,8 @@ class PreviewDialog(QDialog):
     def finish(self, failed):
         self.loading.hide()
         self.setEnabled(True)
+        if failed and self.number:
+            self.number.setValue(self.index+1)
         if failed and self.page_list is not None:
             self.page_list.setCurrentIndex(self.index)
 

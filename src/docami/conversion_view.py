@@ -133,7 +133,7 @@ class Conversion(QObject):
         panel = self.window.pdf_editor
         if paths and panel.composer.sources:
             if QMessageBox.question(self.window, "Добавить в открытую сборку?",
-                                    "Страницы будут добавлены в конец текущего документа.",
+                                    "В конец документа добавятся только те страницы, которых в нём ещё нет.",
                                     QMessageBox.Yes | QMessageBox.Cancel, QMessageBox.Cancel) != QMessageBox.Yes:
                 return
         self.window.pdf_link.click()

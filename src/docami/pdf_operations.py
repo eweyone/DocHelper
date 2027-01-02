@@ -133,6 +133,7 @@ class Source:
     copy: Path
     pages: int
     size: int
+    stamp: tuple = ()
 
     @property
     def photo(self):
@@ -146,7 +147,41 @@ def check_inputs(sizes, photos):
         raise ReportError("Общий размер исходников превышает 64 МиБ.")
 
 
-def prepare_sources(paths, folder, existing=(), cancel=None):
+def source_stamp(path):
+    stat = path.stat()
+    identity = (stat.st_dev, stat.st_ino) if stat.st_ino else path.resolve()
+    return identity, stat.st_size, stat.st_mtime_ns
+
+
+def prepare_collection(paths, folder, existing, cancel):
+    """Один снимок на файл, в том числе при повторном входе из конвертации."""
+    by_path = {s.path: s.stamp for s in existing}
+    known = {s.stamp[0]: s.stamp for s in existing}
+    requested = {}
+    new = []
+    for path in map(Path, paths):
+        if cancel.is_set():
+            return None
+        try:
+            stamp = source_stamp(path)
+        except OSError as exc:
+            raise ReportError(f"{path.name} — {exc}") from exc
+        identity = stamp[0]
+        if by_path.get(path, stamp) != stamp or known.get(identity, stamp) != stamp:
+            raise ReportError(f"{path.name} — файл изменился. В сборке осталась прежняя копия.")
+        if identity not in known:
+            new.append(path)
+            known[identity] = stamp
+            by_path[path] = stamp
+        requested[identity] = None
+    fresh = prepare_sources(new, folder, existing, cancel, expected=by_path)
+    if fresh is None:
+        return None
+    sources = {s.stamp[0]: s for s in (*existing, *fresh)}
+    return fresh, [sources[key] for key in requested]
+
+
+def prepare_sources(paths, folder, existing=(), cancel=None, *, expected=None):
     """Добавляем весь выбор или ни одного файла. Служебные PDF не входят в лимит входов."""
     paths = list(map(Path, paths))
     photos = sum(s.photo for s in existing) + sum(p.suffix.lower() in IMAGES for p in paths)
@@ -161,7 +196,8 @@ def prepare_sources(paths, folder, existing=(), cancel=None):
                 photo = path.suffix.lower() in IMAGES
                 if not photo and path.suffix.lower() != ".pdf":
                     raise ReportError("Нужен PDF, JPG, JPEG или PNG.")
-                check_inputs([*sizes, path.stat().st_size], photos)
+                stamp = expected[path] if expected else source_stamp(path)
+                check_inputs([*sizes, stamp[1]], photos)
                 with NamedTemporaryFile(dir=folder, suffix=".pdf", delete=False) as stream:
                     copy = Path(stream.name)
                     cleanup.callback(copy.unlink, missing_ok=True)
@@ -181,7 +217,9 @@ def prepare_sources(paths, folder, existing=(), cancel=None):
                     raise ReportError(str(exc).removeprefix(copy.name+" — ")) from exc
                 if photo and pages != 1:
                     raise ReportError("Не удалось создать страницу из фотографии.")
-                sources.append(Source(path, copy, pages, size))
+                if size != stamp[1] or source_stamp(path) != stamp:
+                    raise ReportError("Файл изменился во время чтения.")
+                sources.append(Source(path, copy, pages, size, stamp))
                 sizes.append(size)
             except (OSError, ReportError) as exc:
                 raise ReportError(f"{path.name} — {exc}") from exc
