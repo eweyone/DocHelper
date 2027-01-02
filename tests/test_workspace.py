@@ -184,7 +184,7 @@ class WorkspaceTests(unittest.TestCase):
         dest = p.output
         self.assertTrue(dest.viewport().acceptDrops())
 
-        def drag(src, start, end):
+        def drag(src, start, end, scroll=False):
             from PySide6.QtGui import QDrag
             class LocalDrag(QDrag):
                 def exec(drag, action):
@@ -195,6 +195,10 @@ class WorkspaceTests(unittest.TestCase):
                         event = LocalEvent(QPointF(end),action,drag.mimeData(),Qt.LeftButton,Qt.NoModifier)
                         QApplication.sendEvent(dest.viewport(),event)
                         self.assertTrue(event.isAccepted(),kind)
+                        if scroll and kind is QDragMoveEvent:
+                            self.assertTrue(dest.edge.isActive())
+                            QTest.qWait(220)
+                            self.assertGreater(dest.horizontalScrollBar().value(),0)
                     return action
             rect = src.visualRect(src.model().index(start))
             with patch("docami.page_strip.QDrag", LocalDrag):
@@ -212,6 +216,8 @@ class WorkspaceTests(unittest.TestCase):
         p.input.setCurrentIndex(p.input.model().index(1))
         p.insert.click()
         p.tabs.setCurrentIndex(2)
+        QTest.qWait(50)
+        self.assertTrue(p.source_list.isVisible() or p.selector.width() >= p.tabs.sizeHint().width())
         drag(p.input,0,dest.visualRect(dest.model().index(1)).topRight()+QPoint(-8,24))
         self.assertEqual([(s.path,n) for s,n in p.refs],
                          [(self.a,0),(self.a,2),(self.photo,0),(self.b,1)])
@@ -223,7 +229,83 @@ class WorkspaceTests(unittest.TestCase):
         p.insert.click()
         self.assertEqual(p.refs[0],p.refs[1])
         self.assertEqual(len(p.refs),5)
+        p.insert_refs([(p.sources[1],0)]*12,5)
+        dest.reset_items(p.refs,0,checked=(0,2))
+        QTest.qWait(80)
+        first, third = p.refs[0],p.refs[2]
+        drag(dest,0,QPoint(dest.viewport().width()-4,40),scroll=True)
+        self.assertFalse(dest.edge.isActive())
+        self.assertIsNone(dest.marker)
+        self.assertGreater(min(dest.checked),1)
+        self.assertEqual([p.refs[i] for i in dest.selected_rows()],[first,third])
         self.render(p)
+
+    def test_conversion_options_keep_short_fields_together(self):
+        self.w.convert_link.click()
+        c = self.w.conversion
+        drop(c.single,[self.a])
+        for width,height in ((900,590),(1150,800)):
+            self.w.resize(width,height)
+            for kind in ("png","jpg","docx"):
+                c.choose(kind)
+                QTest.qWait(35)
+                for field in (c.first,c.last,c.quality,c.keep_layout):
+                    if field.isVisible():
+                        self.assertLessEqual(field.width(), field.sizeHint().width()+32)
+                        self.assertGreaterEqual(field.width(), field.minimumSizeHint().width())
+
+    def test_long_strip_preserves_visible_position_and_group_count(self):
+        p = self.editor()
+        drop(p,[self.a])
+        wait(self.w)
+        p.insert_refs([(p.sources[0],i%3) for i in range(500)],0)
+        self.render(p)
+        strip = p.output
+        strip.setFocus()
+        QTest.keyClick(strip,Qt.Key_End)
+        QTest.qWait(70)
+        self.w.resize(1150,800)
+        QTest.qWait(120)
+        self.assertEqual(strip.currentIndex().row(),499)
+        self.assertTrue(strip.viewport().rect().contains(strip.visualRect(strip.currentIndex()).center()))
+        self.assertIn("Выбрано 500",p.count.text())
+        self.assertLessEqual(p.count.sizeHint().width(),p.count.width())
+
+    def test_boundary_move_keeps_preview_and_keyboard_group(self):
+        p = self.editor()
+        drop(p,[self.a])
+        wait(self.w)
+        for i in (2,1,0):
+            p.insert_refs([(p.sources[0],i)],0)
+        p.start.click()
+        wait(self.w)
+        path = p.result.path
+        p.preview.back.click()
+        QTest.keyClick(p.output,Qt.Key_Left,Qt.AltModifier)
+        self.assertTrue(path.exists())
+        QTest.keyClick(p.output,Qt.Key_Right,Qt.ShiftModifier)
+        self.assertEqual(p.output.checked,{0,1})
+        QTest.keyClick(p.output,Qt.Key_Right,Qt.AltModifier)
+        self.assertEqual([n for _,n in p.refs],[2,0,1])
+        self.assertFalse(path.exists())
+
+    def test_viewer_zoom_steps_and_logical_size(self):
+        p = self.editor()
+        v = p.viewer
+        self.assertFalse(v.zoom.isEnabled())
+        drop(p,[self.a])
+        wait(self.w)
+        self.render(p)
+        self.assertTrue(v.zoom.isEnabled())
+        fitted = v.picture.height()
+        v.step(1)
+        self.assertEqual(v.zoom.currentText(),"50 %")
+        self.assertGreater(v.picture.height(),fitted)
+        self.assertAlmostEqual(v.picture.height(),750,delta=1)
+        v.step(-1)
+        self.assertEqual(v.picture.height(),fitted)
+        p.clear.click()
+        self.assertFalse(v.zoom.isEnabled())
 
     def test_dispose_and_cancel_discard_late_work(self):
         from docami.result_preview import read_page

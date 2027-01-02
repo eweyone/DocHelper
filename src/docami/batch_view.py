@@ -241,7 +241,14 @@ class BatchPanel(QWidget):
                     copy = source.copy.rename(sub/path.name)
                     data.append((Source(path, copy, source.pages, source.size), ""))
                 except (ReportError, OSError) as exc:
-                    data.append((None, str(exc)))
+                    cause = exc.__cause__ or exc
+                    message = str(exc)
+                    if isinstance(cause, OSError) and cause.filename == str(path):
+                        if isinstance(cause, FileNotFoundError):
+                            message = f"{path.name} — Файл не найден"
+                        elif isinstance(cause, PermissionError):
+                            message = f"{path.name} — Нет доступа к файлу"
+                    data.append((None, message))
                 report("Проверка страниц PDF", i, len(paths), "Файлов")
             return data
 
@@ -335,7 +342,9 @@ class BatchPanel(QWidget):
             if self.pdf:
                 source, error = self.metadata[i]
                 cell(self.inputs, i, 1, str(source.pages) if source else "—")
-                cell(self.inputs, i, 2, error or size_text(source.size))
+                reason = error.removeprefix(path.name+" — ")
+                cell(self.inputs, i, 2, reason if error else size_text(source.size), error)
+                invalid = bool(error)
             else:
                 kinds = formats([path])
                 labels = dict.fromkeys(EXTENSIONS.get(k, "."+k)[1:].upper() for k in kinds)
@@ -348,9 +357,10 @@ class BatchPanel(QWidget):
                 elif conflicts:
                     reason = "Проверьте состав пакета"
                 cell(self.inputs, i, 2, reason)
-                if i in conflicts or not kinds:
-                    for j in range(3):
-                        self.inputs.item(i, j).setBackground(QColor(220, 82, 50, 42))
+                invalid = i in conflicts or not kinds
+            if invalid:
+                for j in range(3):
+                    self.inputs.item(i, j).setBackground(QColor(220, 82, 50, 42))
         self.inputs.blockSignals(False)
         if self.paths:
             self.inputs.setCurrentCell(current, 0)

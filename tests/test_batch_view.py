@@ -327,6 +327,21 @@ class BatchViewTests(unittest.TestCase):
         for index in (4,5):
             self.assertIn("Нет общего", p.inputs.item(index, 2).text())
 
+    def test_split_error_starts_with_reason_in_narrow_table(self):
+        p = self.editor()
+        missing = self.root/"Отсутствующее приложение к комплекту чертежей.pdf"
+        empty = self.root/"Пустой документ.pdf"
+        empty.touch()
+        drop(p.drop,[missing,empty])
+        wait(self.w)
+        self.assertFalse(p.start.isEnabled())
+        self.assertEqual(p.inputs.item(0,2).text(),"Файл не найден")
+        for i,path in enumerate((missing,empty)):
+            item = p.inputs.item(i,2)
+            self.assertNotIn(path.name,item.text())
+            self.assertIn(path.name,item.toolTip())
+            self.assertLess(p.inputs.fontMetrics().horizontalAdvance(item.text()),p.inputs.columnWidth(2)-16)
+
     def test_protected_pdf_rejected_before_start(self):
         bad = self.root/"locked.pdf"
         with reader.PdfDocument.new() as book:

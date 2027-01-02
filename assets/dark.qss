@@ -68,3 +68,6 @@ QTabBar#sources::tab:selected, QTabBar#sources::tab:hover {background:#233c5e;co
 QTabBar#sources::tab:selected:focus {border-color:#95bfff}
 QListView#inputStrip, QListView#resultStrip {background:#202122;border-color:#3b3d40;color:#f1f1f1}
 QListView#resultStrip {background:#171819}
+QPushButton#tab:focus {background:#233c5e}
+QPushButton#link:disabled {color:#929292;background:transparent}
+QComboBox:disabled, QSpinBox:disabled {color:#929292;background:#202122}

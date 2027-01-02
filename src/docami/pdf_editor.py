@@ -6,7 +6,7 @@ from threading import Event
 from PySide6.QtCore import Qt, QSize
 from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import (QComboBox, QFileDialog, QInputDialog, QMessageBox,
-                               QSizePolicy, QSpinBox, QStackedWidget, QTabBar, QWidget)
+                               QSizePolicy, QSpinBox, QStackedWidget, QStyle, QTabBar, QWidget)
 
 from .batch_view import BatchPanel
 from .document_menu import file_icon
@@ -15,6 +15,14 @@ from .page_strip import PageStrip, PageViewer, Renderer
 from .pdf_operations import MAX_PAGES, MAX_PHOTOS, PdfResult, compose_pages, prepare_sources
 from .result_preview import PreviewDialog, read_page
 from .widgets import Drop, box, button, label, row
+
+
+class SourceList(QComboBox):
+    def initStyleOption(self, option):
+        super().initStyleOption(option)
+        field = self.style().subControlRect(QStyle.CC_ComboBox,option,QStyle.SC_ComboBoxEditField,self)
+        width = max(0,field.width()-option.iconSize.width()-10)
+        option.currentText = option.fontMetrics.elidedText(option.currentText,Qt.ElideMiddle,width)
 
 
 class Composer(Drop):
@@ -38,7 +46,7 @@ class Composer(Drop):
         columns = box(self.work,True,gap=0)
         left = box(gap=0)
         columns.addLayout(left,3)
-        head = row(left,5)
+        head = row(left,10)
         head.setContentsMargins(14,6,6,6)
         self.browse = button(head,"Добавить файлы",self.select,"","plus")
         label(head,"PDF, JPG, JPEG, PNG","sub",weight=1)
@@ -56,21 +64,24 @@ class Composer(Drop):
         self.tabs.setElideMode(Qt.ElideNone)
         self.tabs.setSizePolicy(QSizePolicy.Ignored,QSizePolicy.Fixed)
         self.tabs.currentChanged.connect(self.switch)
-        self.source_list = QComboBox()
+        self.source_list = SourceList()
         self.source_list.setAccessibleName("Все источники страниц")
+        self.source_list.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
         self.source_list.activated.connect(self.tabs.setCurrentIndex)
         self.selector = QStackedWidget()
         self.selector.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
         self.selector.addWidget(self.tabs)
         self.selector.addWidget(self.source_list)
         tabs.addWidget(self.selector, 1)
-        self.all = button(tabs,"Выбрать все", self.check_all,"link")
+        self.all = button(tabs,"Снять выбор", self.check_all,"link")
+        # Резервируем более длинную подпись, чтобы выбор не перекрывал вкладки.
+        self.all.setMinimumWidth(self.all.sizeHint().width())
         block = row(left,6)
         left.setStretchFactor(block,4)
         self.input = PageStrip(self.renderer)
         block.addWidget(self.input,1)
         self.actions = QWidget()
-        self.actions.setFixedWidth(206)
+        self.actions.setFixedWidth(214)
         actions = box(self.actions, gap=4)
         actions.setContentsMargins(0,2,10,2)
         actions.addStretch()
@@ -82,7 +93,7 @@ class Composer(Drop):
         self.at.setToolTip("Место в результате. Ноль — в конец.")
         self.at.setRange(0,0)
         self.at.setSpecialValueText("В конец")
-        self.at.setFixedWidth(88)
+        self.at.setFixedWidth(92)
         line.addWidget(self.at)
         help_button = button(actions,"Как выделять?",self.help,"link")
         actions.setAlignment(help_button,Qt.AlignLeft)
@@ -92,6 +103,7 @@ class Composer(Drop):
         commands.setContentsMargins(14,4,10,4)
         self.count = label(commands,"Результат","strong",weight=1)
         self.move = button(commands,"Переместить",self.move_to)
+        self.move.setToolTip("Переместить выбранные страницы на указанную позицию")
         self.remove = button(commands,"Убрать",self.remove_checked,"","close")
         self.output = PageStrip(self.renderer,True)
         self.output.input = self.input
@@ -128,7 +140,7 @@ class Composer(Drop):
     def help(self):
         QMessageBox.information(self,"Как выделять?",
             "Отметьте страницы флажками или пробелом. Чтобы выбрать несколько отдельных страниц, "
-            "удерживайте Ctrl. Для последовательных — Shift.\n\n"
+            "удерживайте Ctrl. Для диапазона используйте Shift с щелчком или стрелками.\n\n"
             "Перетащите миниатюры в результат или выберите позицию рядом с кнопкой «Вставить». "
             "В результате Alt+← и Alt+→ сдвигают страницы, Delete убирает их из сборки.")
 
@@ -139,11 +151,14 @@ class Composer(Drop):
         self.all.setEnabled(bool(self.sources))
         self.insert.setEnabled(bool(self.sources))
         self.all.setText("Снять выбор" if k and k==self.input.model().rowCount() else "Выбрать все")
-        self.selection.setText(f"Выбрано — {k}" if k else "Текущая страница" if self.sources else "Отметьте страницы")
-        self.count.setText(f"Результат   ·   {n} стр." if n else "Результат")
+        self.selection.setText(f"Выбрано — {k}" if k else "Текущая страница" if self.sources else "Выберите файл")
+        selected = len(self.output.checked)
+        self.count.setText(f"Результат   ·   Выбрано {selected} из {n}" if selected else
+                           f"Результат   ·   {n} стр." if n else "Результат")
         self.move.setVisible(n>1)
         self.remove.setVisible(bool(n))
         self.at.setMaximum(n+1 if n else 0)
+        self.at.setEnabled(bool(n))
         self.start.setEnabled(bool(n))
         photos = sum(s.photo for s in self.sources)
         size = sum(s.size for s in self.sources)/1024**2
@@ -222,6 +237,7 @@ class Composer(Drop):
         if i >= 0:
             self.source_list.setCurrentIndex(i)
             s = self.sources[i]
+            self.source_list.setToolTip(str(s.path))
             self.input.reset_items(SourcePages(s),checked=[0] if s.photo else [])
             self.view(self.input,0)
             self.controls()
@@ -283,6 +299,8 @@ class Composer(Drop):
         rest = [ref for i,ref in enumerate(self.refs) if i not in selected]
         pos = max(0,min(pos,len(rest)))
         rest[pos:pos] = [self.refs[i] for i in indices]
+        if rest == self.refs:
+            return
         self.refs = rest
         self.rebuild(pos,len(indices))
 
@@ -372,6 +390,7 @@ class Composer(Drop):
             self.tabs.removeTab(0)
         self.tabs.blockSignals(False)
         self.source_list.clear()
+        self.source_list.setToolTip("")
         self.fit_sources()
         self.input.reset_items(())
         self.output.reset_items(())

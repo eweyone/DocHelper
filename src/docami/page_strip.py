@@ -148,14 +148,20 @@ class Tile(QStyledItemDelegate):
                 p.drawText(area,Qt.AlignCenter,"Ошибка")
         if current or checked:
             p.setPen(QPen(accent,2,Qt.SolidLine if checked or view.hasFocus() else Qt.DashLine))
-            p.drawRoundedRect(area.adjusted(-1,-1,1,1),3,3)
+            p.setBrush(Qt.NoBrush)
+            frame = photo if image else area
+            p.drawRoundedRect(frame.adjusted(-1,-1,1,1),3,3)
         check = QRect(rect.topLeft(),QSize(17,17))
         p.setPen(accent if checked else sub)
         p.setBrush(accent if checked else QColor("#252627" if dark else "white"))
         p.drawRoundedRect(check,3,3)
         if checked:
-            p.setPen(QColor("#142139" if dark else "#ffffff"))
-            p.drawText(check, Qt.AlignCenter,"✓")
+            p.setRenderHint(QPainter.Antialiasing)
+            p.setPen(QPen(QColor("#142139" if dark else "#ffffff"),2))
+            center = check.center()
+            p.drawPolyline([center+QPoint(-4,0),center+QPoint(-1,3),center+QPoint(5,-4)])
+        if current and view.hasFocus():
+            p.fillRect(rect.x(),rect.bottom()-1,rect.width(),2,accent)
         p.setPen(accent if current or checked else ink)
         line = QRect(rect.x(), area.bottom()+3, rect.width(), 20)
         p.drawText(line,Qt.AlignCenter, f"Страница {i+1}" if view.output else str(i+1))
@@ -199,6 +205,8 @@ class PageStrip(QListView):
         self.selectionModel().currentChanged.connect(self.focused)
         self.edge = QTimer(self,interval=45)
         self.edge.timeout.connect(self.scroll_edge)
+        self.reveal = QTimer(self,singleShot=True)
+        self.reveal.timeout.connect(self.reveal_current)
 
     def sizeHint(self):
         return QSize(225, 90)
@@ -213,6 +221,11 @@ class PageStrip(QListView):
     def resizeEvent(self, event):
         super().resizeEvent(event)
         self.scheduleDelayedItemsLayout()
+        self.reveal.start(0)
+
+    def reveal_current(self):
+        if self.currentIndex().isValid() and self.marker is None:
+            self.scrollTo(self.currentIndex())
 
     def reset_items(self, items, current=0, checked=()):
         model = self.model()
@@ -280,6 +293,13 @@ class PageStrip(QListView):
             self.shift.emit(1 if e.key()==Qt.Key_Right else -1)
         elif e.key() in (Qt.Key_Return,Qt.Key_Enter):
             self.focused(self.currentIndex())
+        elif i >= 0 and e.key() in (Qt.Key_Left,Qt.Key_Right):
+            super().keyPressEvent(e)
+            current = self.currentIndex().row()
+            if e.modifiers() & Qt.ShiftModifier:
+                self.toggle(current, e.modifiers())
+            else:
+                self.anchor = current
         else:
             super().keyPressEvent(e)
 
@@ -295,9 +315,10 @@ class PageStrip(QListView):
         data = QMimeData()
         data.setData(self.mime,b"pages")
         drag.setMimeData(data)
-        pix = self.viewport().grab(self.visualRect(self.model().index(i))).scaledToHeight(100,Qt.SmoothTransformation)
+        pix = self.viewport().grab(self.visualRect(self.model().index(i)))
+        pix = pix.scaledToHeight(round(100*pix.devicePixelRatio()),Qt.SmoothTransformation)
         drag.setPixmap(pix)
-        drag.setHotSpot(QPoint(pix.width()//2,40))
+        drag.setHotSpot(QPoint(round(pix.deviceIndependentSize().width()/2),40))
         drag.exec(Qt.MoveAction if self.output else Qt.CopyAction)
         drag.deleteLater()
 
@@ -358,7 +379,8 @@ class PageStrip(QListView):
                                "Перетащите страницы сюда\nили нажмите «Вставить»" if self.output else "Добавьте файлы")
                 if self.marker is not None:
                     i = self.position(self.marker)
-                    x = (self.visualRect(self.model().index(i-1)).right() if i else 3)
+                    x = self.visualRect(self.model().index(i-1)).right() if i else 3
+                    x = max(3,min(x,self.viewport().width()-4))
                     p.setPen(QPen(QColor("#95bfff" if self.window().property("dark") else "#175da6"),3))
                     p.drawLine(x,6,x,self.viewport().height()-6)
 
@@ -390,14 +412,14 @@ class PageViewer(QWidget):
         self.counter = label(controls,"","strong")
         self.next = button(controls,"›",lambda: navigate(1),"link")
         controls.addStretch()
-        minus = button(controls,"−",lambda: self.step(-1),"link")
+        self.minus = button(controls,"−",lambda: self.step(-1),"link")
         self.zoom = QComboBox()
         self.zoom.setAccessibleName("Масштаб страницы")
         self.zoom.addItems(["Целиком","50 %","75 %","100 %","150 %","200 %"])
         self.zoom.setFixedWidth(105)
         controls.addWidget(self.zoom)
-        plus = button(controls,"+",lambda: self.step(1),"link")
-        for b,name in ((minus,"Уменьшить"),(plus,"Увеличить"),(self.prev,"Предыдущая страница"),
+        self.plus = button(controls,"+",lambda: self.step(1),"link")
+        for b,name in ((self.minus,"Уменьшить"),(self.plus,"Увеличить"),(self.prev,"Предыдущая страница"),
                        (self.next,"Следующая страница")):
             b.setAccessibleName(name)
             b.setToolTip(name)
@@ -408,7 +430,7 @@ class PageViewer(QWidget):
 
     def step(self, delta):
         index = self.zoom.currentIndex()
-        self.zoom.setCurrentIndex(max(0,min(self.zoom.count()-1,(index or 1)+delta)))
+        self.zoom.setCurrentIndex(max(0,min(self.zoom.count()-1,index+delta)))
 
     def show_page(self, ref, index=0, count=0, output=False):
         self.key = ref
@@ -428,6 +450,9 @@ class PageViewer(QWidget):
         self.render()
 
     def render(self):
+        self.zoom.setEnabled(bool(self.key))
+        self.minus.setEnabled(bool(self.key) and self.zoom.currentIndex()>0)
+        self.plus.setEnabled(bool(self.key) and self.zoom.currentIndex()<self.zoom.count()-1)
         if not self.key:
             self.picture.setText("Здесь появится страница")
             self.picture.adjustSize()
@@ -441,7 +466,9 @@ class PageViewer(QWidget):
         if size.isEmpty():
             return
         if self.zoom.currentIndex():
-            size = image.size() * (int(self.zoom.currentText().split()[0])/100)
+            # Дополнительные пиксели рендера на HiDPI повышают резкость, а не размер листа.
+            side = min(1500,max(image.width(),image.height()))
+            size = QSize(side,side) * (int(self.zoom.currentText().split()[0])/100)
         dpr = self.devicePixelRatioF()
         key = image.cacheKey(), size, dpr
         if key == self.rendered:
