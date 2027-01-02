@@ -2,6 +2,7 @@
 from io import BytesIO
 from dataclasses import dataclass, field
 from difflib import SequenceMatcher
+from itertools import zip_longest
 import ctypes
 import re
 from PySide6.QtCore import QBuffer, QIODevice, QRectF
@@ -376,31 +377,49 @@ def location(area):
     return f"{vertical}, {horizontal}"
 
 
+def page_pairs(first, second, mixed):
+    """Сохраняем исходные индексы после вставки непарной страницы без слов."""
+    pages = [list(range(len(doc.pages))) for doc in (first, second)]
+    if mixed and len(first.pages) != len(second.pages):
+        short = int(len(first.pages) > len(second.pages))
+        shorter, longer = (first, second)[short], (first, second)[1-short]
+        # Из-за перевёрстки Word одно лишь изменение числа текстовых страниц не доказывает вставку.
+        extra = min(len(longer.pages)-len(shorter.pages), len(longer.empty)-len(shorter.empty))
+        for number in longer.empty:
+            if extra <= 0 or number > len(pages[short]):
+                break
+            if pages[short][number-1]+1 not in shorter.empty:
+                pages[short].insert(number-1, None)
+                extra -= 1
+    return zip_longest(*pages)
+
+
 def page_changes(first, second, mixed):
     count = max(len(first.pages), len(second.pages))
-    for n in range(count):
+    for n, pair in enumerate(page_pairs(first, second, mixed)):
         report("Сравнение страниц", n, count, "Проверено")
-        indices = [min(n,len(d.pages)-1) for d in (first,second)]
+        indices = [i if i is not None else min(n,len(d.pages)-1) for d,i in zip((first,second),pair)]
         areas = tuple((i,QRectF(0,0,*doc.sizes[i])) for doc,i in zip((first,second),indices))
         def page_info(title, details, regions=areas, category=STRUCTURE, missing=None):
             return Change("page",(0,0),(0,0),Info(title,details,category),regions,missing)
-        if n >= min(len(first.pages),len(second.pages)):
-            # Перевёрстка Word меняет разбивку текста. У непарного скана нет слов для сверки.
-            if mixed and not any(n+1 in doc.empty for doc in (first, second)):
+        if None in pair:
+            if mixed and n+1 not in (second if pair[0] is None else first).empty:
                 continue
-            yield page_info("Страница добавлена" if n >= len(first.pages) else "Страница удалена",
-                            f"Страница {n+1}",missing=0 if n >= len(first.pages) else 1)
+            yield page_info("Страница добавлена" if pair[0] is None else "Страница удалена",
+                            f"Страница {n+1}",missing=pair.index(None))
             continue
-        if first.dimensions[n] != second.dimensions[n]:
-            if mixed and all(abs(x-y)<2 for x,y in zip(first.dimensions[n],second.dimensions[n])):
+        sides = list(zip((first,second),pair))
+        dimensions = [doc.dimensions[i] for doc,i in sides]
+        if dimensions[0] != dimensions[1]:
+            if mixed and all(abs(x-y)<2 for x,y in zip(*dimensions)):
                 continue
-            sizes = [f"{d.dimensions[n][0]} × {d.dimensions[n][1]} пт" for d in (first,second)]
+            sizes = [f"{w} × {h} пт" for w,h in dimensions]
             yield page_info("Размер страницы", f"Стр. {n+1} · Размер страницы изменился. " + " → ".join(sizes))
             continue
         if not mixed and n==0 and first.margins != second.margins:
             yield page_info("Изменены поля страницы",f"Слева, сверху, справа, снизу (пт)\n{first.margins} → {second.margins}")
-        scan = first.visual_only or any(n+1 in doc.empty for doc in (first,second))
-        left,right = [doc.pages[n] if scan else doc.graphics[n] for doc in (first,second)]
+        scan = first.visual_only or any(i+1 in doc.empty for doc,i in sides)
+        left,right = [doc.pages[i] if scan else doc.graphics[i] for doc,i in sides]
         found = False
         for area,old,new in graphic_regions(left,right):
             found = True
@@ -419,10 +438,10 @@ def page_changes(first, second, mixed):
             if mixed and not scan:
                 cause += " Причиной может быть вёрстка Word."
             regions = []
-            for doc in (first,second):
-                w,h = doc.sizes[n]
+            for doc,i in sides:
+                w,h = doc.sizes[i]
                 rect = QRectF(area.x()*w,area.y()*h,area.width()*w,area.height()*h)
-                regions.append((n,rect.adjusted(-4,-5,4,5).intersected(QRectF(0,0,w,h))))
+                regions.append((i,rect.adjusted(-4,-5,4,5).intersected(QRectF(0,0,w,h))))
             missing = None if old == new else int(old)
             yield page_info("Визуальное отличие",f"Стр. {n+1} · {location(area)}. {cause}",
                             tuple(regions),STYLE,missing)

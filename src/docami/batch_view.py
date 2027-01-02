@@ -390,7 +390,9 @@ class BatchPanel(QWidget):
 
     def poll(self):
         jobs = self.queue.jobs
-        self.status.setText(f"Обработано — {self.queue.completed} из {len(jobs)}")
+        # После отмены обновляем строки, но оставляем пояснение до окончания задания.
+        if self.cancel.isEnabled() or not self.timer.isActive():
+            self.status.setText(f"Обработано — {self.queue.completed} из {len(jobs)}")
         for i in range(len(self.paths)):
             job = jobs[0] if self.pdf and self.merge.isChecked() else jobs[i]
             text = job.error or STATUS[job.status]

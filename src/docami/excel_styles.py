@@ -223,18 +223,36 @@ def formatted(number, code, date1904=False):
         return f"{hours}:{remainder//60:02}:{remainder%60:02}"
     mask = re.sub(r"\[[^]]*\]|[_*].", "", mask).replace("\\","")
     pattern = re.sub('"[^"]*"', "", mask).lower()
-    if re.search(r"[dyhs]", pattern) and re.fullmatch(r"[dymhs .:/\-ap]+", pattern):
+    if re.search(r"[dyhs]", pattern):
+        # Нули после секунд задают точность времени, а не отдельную числовую маску.
+        fractions = re.findall(r"(?<=s)\.(0+)", pattern)
+        if (len(fractions) > 1 or not re.fullmatch(r"(?:am/pm|[dymhs .:/\-]|(?<=s)\.0{1,3})+", pattern)
+                or mask.count('"') % 2):
+            return show(number)
+        precision = len(fractions[0]) if fractions else 0
         try:
             if number == 60 and not date1904 and ("d" in pattern or "y" in pattern):
                 return "29.02.1900"
             epoch = datetime(1904,1,1) if date1904 else datetime(1899,12,30 if number >= 60 else 31)
-            date = epoch + timedelta(seconds=round(float(number)*86400))
+            scale = 10**precision
+            ticks = round(number * (86400 * scale))
+            date = epoch + timedelta(microseconds=ticks * (1000000 // scale))
+            previous = ""
+
             def replace(match):
-                token = match[0]
+                nonlocal previous
+                if match[0].startswith('"'):
+                    return match[0][1:-1]
+                token = match[0].lower()
+                if token == "am/pm":
+                    return "AM" if date.hour < 12 else "PM"
+                if token.startswith("."):
+                    return "," + f"{date.microsecond:06}"[:precision]
                 key = token[0]
-                if key == "m" and (re.search(r"h+:$", pattern[:match.start()])
-                                   or pattern[match.end():].startswith(":s")):
+                if (key == "m" and len(token) <= 2
+                        and (previous == "h" or mask[match.end():match.end()+2].lower() == ":s")):
                     key = "min"
+                previous = key
                 value = {"y":date.year, "d":date.day, "m":date.month,
                          "min":date.minute, "h":date.hour, "s":date.second}[key]
                 if key=="h" and "am/pm" in pattern:
@@ -242,8 +260,7 @@ def formatted(number, code, date1904=False):
                 if key == "m" and len(token) >= 3:
                     return "янв фев мар апр май июн июл авг сен окт ноя дек".split()[value-1]
                 return str(value)[-2:] if token=="yy" else str(value).zfill(len(token))
-            result = re.sub("y+|m+|d+|h+|s+", replace, pattern.replace("am/pm","@"))
-            return result.replace("@","AM" if date.hour<12 else "PM")
+            return re.sub(r'"[^"]*"|am/pm|y+|m+|d+|h+|s+|\.0+', replace, mask, flags=re.I)
         except (OverflowError, ValueError):
             return show(number)
     match = re.search(r"[#,0]+(?:\.[0#]+)?", mask)

@@ -5,6 +5,7 @@ import unittest
 from unittest.mock import patch
 from zipfile import ZipFile
 from xml.etree import ElementTree as ET
+from xml.sax.saxutils import quoteattr
 
 import pypdfium2 as pdf
 from PySide6.QtCore import Qt
@@ -158,18 +159,22 @@ class ConversionTests(unittest.TestCase):
             state.track(lambda: self.convert([source], kind))
             self.assertEqual(state.value[1:3], (n, n))
 
-    def test_excel_time_before_date_and_elapsed_hours(self):
-        book(self.xlsx, {"Data": [{"A": 46386.5, "B": 1.5}]})
+    def time_book(self, a, b, first, second):
+        book(self.xlsx, {"Data": [{"A": a, "B": b}]})
         with ZipFile(self.xlsx) as z:
             parts = {k: z.read(k) for k in z.namelist()}
         key = "xl/worksheets/sheet1.xml"
         parts[key] = parts[key].replace(b'r="A1"', b'r="A1" s="1"').replace(b'r="B1"', b'r="B1" s="2"')
-        parts["xl/styles.xml"] = (b'<styleSheet><numFmts><numFmt numFmtId="164" formatCode="hh:mm dd.mm.yyyy"/>'
-                                  b'<numFmt numFmtId="165" formatCode="[h]:mm:ss"/></numFmts>'
-                                  b'<cellXfs><xf/><xf numFmtId="164"/><xf numFmtId="165"/></cellXfs></styleSheet>')
+        parts["xl/styles.xml"] = (
+            f'<styleSheet><numFmts><numFmt numFmtId="164" formatCode={quoteattr(first)}/>'
+            f'<numFmt numFmtId="165" formatCode={quoteattr(second)}/></numFmts>'
+            '<cellXfs><xf/><xf numFmtId="164"/><xf numFmtId="165"/></cellXfs></styleSheet>')
         with ZipFile(self.xlsx, "w") as z:
             for name, data in parts.items():
                 z.writestr(name, data)
+
+    def test_excel_time_before_date_and_elapsed_hours(self):
+        self.time_book(46386.5, 1.5, "hh:mm dd.mm.yyyy", "[h]:mm:ss")
         for kind, delim in (("txt", "\t"), ("csv", ";")):
             for displayed, values in ((True, ["12:00 30.12.2026", "36:00:00"]), (False, ["46386,5", "1,5"])):
                 path = self.convert([self.xlsx], kind, displayed=displayed).path
@@ -178,6 +183,30 @@ class ConversionTests(unittest.TestCase):
             text = doc[0].get_textpage().get_text_bounded()
             self.assertIn("12:00 30.12.2026", text)
             self.assertIn("36:00:00", text)
+
+    def test_excel_time_literals_and_fractional_seconds(self):
+        self.time_book(0.520833333, 0.0007291667, 'hh"h"mm', "mm:ss.000")
+        for kind, delim in (("txt", "\t"), ("csv", ";")):
+            path = self.convert([self.xlsx], kind).path
+            self.assertEqual(path.read_text(encoding="utf-8-sig").strip().split(delim), ["12h30", "01:03,000"])
+        with pdf.PdfDocument(self.convert([self.xlsx], "pdf").path) as doc:
+            text = doc[0].get_textpage().get_text_bounded()
+            self.assertIn("12h30", text)
+            self.assertIn("01:03,000", text)
+
+    def test_excel_time_rounding_and_unknown_formats(self):
+        from decimal import Decimal
+        from docami.excel_styles import formatted
+        for mask, value, expected in (('hh"H"mm', "0.520833333", "12H30"),
+                                      ("mm:ss.000", "0.0007291667", "01:03,000"),
+                                      ("mm:ss.000", "0.00069444444", "01:00,000"),
+                                      ("hh:mm:ss.000", "0.50000125", "12:00:00,108"),
+                                      ("h:mm:ss AM/PM", "0.7813078704", "6:45:05 PM"),
+                                      ("mm:ss.0000", "0.125", "0,125"),
+                                      ("hh:mm:ss.##", "0.125", "0,125"),
+                                      ("[m]:ss", "2.5", "2,5")):
+            with self.subTest(mask=mask):
+                self.assertEqual(formatted(Decimal(value), mask), expected)
 
     def test_hidden_sheets_never_exported(self):
         for state in ("hidden", "veryHidden"):

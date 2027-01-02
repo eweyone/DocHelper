@@ -14,7 +14,7 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QFileDialog
 
 from docami.document_diff import W, compare_documents, differences
-from docami.change_info import STYLE, MIXED
+from docami.change_info import STYLE, MIXED, STRUCTURE
 from docami.window import Window
 from docami.widgets import theme
 from docami.files import ReportError
@@ -70,6 +70,38 @@ class Documents(unittest.TestCase):
             _, changes = compare_documents(*pair)
             self.assertEqual([change.info.title for change in changes], [title])
             self.assertIn("2", changes[0].info.details)
+
+    def test_inserted_scan_at_start_or_middle(self):
+        import pypdfium2 as reader
+        from docami.word_preview import word_pdf
+        docx = word(self.root/"first.docx", ["One"],
+                    "<w:p><w:pPr><w:pageBreakBefore/></w:pPr><w:r><w:t>Two</w:t></w:r></w:p>")
+        same = self.root/"same.pdf"
+        same.write_bytes(word_pdf(docx)[0])
+        scan = pdf(self.root/"scan.pdf", [None])
+        for index in (0, 1):
+            extra = self.root/f"extra-{index}.pdf"
+            with reader.PdfDocument(same) as base, reader.PdfDocument(scan) as image:
+                self.assertEqual(len(base), 2)
+                base.import_pages(image, index=index)
+                base.save(extra)
+            for pair, title, side in (((docx, extra), "Страница добавлена", 0),
+                                      ((extra, docx), "Страница удалена", 1)):
+                with self.subTest(index=index, title=title):
+                    _, changes = compare_documents(*pair)
+                    self.assertEqual([(c.info.category, c.info.title) for c in changes], [(STRUCTURE, title)])
+                    self.assertEqual(changes[0].info.details, f"Страница {index+1}")
+                    self.assertEqual(changes[0].missing_side, side)
+                    self.assertEqual(changes[0].areas[1-side][0], index)
+
+        replaced = self.root/"replaced.pdf"
+        with reader.PdfDocument(same) as base, reader.PdfDocument(scan) as image:
+            base.del_page(0)
+            base.import_pages(image, index=0)
+            base.save(replaced)
+        _, changes = compare_documents(docx, replaced)
+        self.assertIn("Визуальное отличие", [c.info.title for c in changes])
+        self.assertFalse(any(c.info.title.startswith("Страница ") for c in changes))
 
     def setUp(self):
         tmp = TemporaryDirectory(dir=ROOT/"output")

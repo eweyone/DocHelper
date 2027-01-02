@@ -418,6 +418,40 @@ class BatchViewTests(unittest.TestCase):
         self.save(p, self.dest)
         self.assertEqual({p.name for p in self.dest.iterdir()}, {"Заявление-001.pdf", "Приложение-001.pdf"})
 
+    def test_stop_message_persists_until_current_job_finishes(self):
+        p = self.batch()
+        drop(p.drop, self.files)
+        started, resume = Event(), Event()
+        convert = conversion.convert
+
+        def pause(paths, *args, **kwargs):
+            started.set()
+            resume.wait(8)
+            return convert(paths, *args, **kwargs)
+
+        with patch.object(conversion, "convert", side_effect=pause) as run:
+            p.start.click()
+            try:
+                self.assertTrue(started.wait(5))
+                QTest.mouseClick(p.cancel, Qt.LeftButton)
+                QTest.qWait(260)
+                self.assertFalse(p.cancel.isEnabled())
+                self.assertIn("Завершаем текущее задание", p.status.text())
+                self.assertEqual(p.queue.summary, {"running": 1, "pending": 1})
+            finally:
+                resume.set()
+                wait(self.w)
+            run.assert_called_once()
+        self.assertEqual(p.queue.summary, {"ready": 1, "cancelled": 1})
+        self.assertIn("Отменено — 1", p.status.text())
+        self.assertNotIn("Завершаем", p.status.text())
+        self.assertEqual(len(p.selected()), 1)
+        self.save(p, self.dest)
+        p.again.click()
+        p.start.click()
+        wait(self.w)
+        self.assertEqual(p.queue.summary, {"ready": 2})
+
     def test_cancel_and_partial_error(self):
         p = self.batch()
         missing = self.root/"Нет.txt"
